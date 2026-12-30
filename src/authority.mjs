@@ -17,169 +17,34 @@ import {
 } from './workspace.mjs';
 import { executeApprovedShellCommand } from './shell.mjs';
 import { ExtensionError } from './extensions.mjs';
-
-export const WORKSPACE_GRANT_ACTIONS = Object.freeze(['fs_create', 'fs_copy_new', 'fs_edit', 'fs_mkdir', 'fs_restore']);
-export const WORKSPACE_YOLO_ACTIONS = Object.freeze([
-  'fs_create',
-  'fs_copy_new',
-  'fs_edit',
-  'fs_overwrite',
-  'fs_mkdir',
-  'fs_restore',
-]);
-export const WORKSPACE_YOLO_VAULT_DELETE_ACTIONS = Object.freeze([
-  ...WORKSPACE_YOLO_ACTIONS,
-  'fs_delete',
-]);
-export const DEFAULT_PLAN_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours (AFK-resilient)
-const DEFAULT_GRANT_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
-const DEFAULT_CHAT_SHELL_GRANT_TTL_MS = 15 * 60 * 1000; // 15 minutes
-
-// Allowlisted non-interpreter everyday binaries eligible for a 15-min chat-scoped command grant
-// (NEVER includes bash/sh/zsh/python/node/rm/sudo/mv/chmod/kill, and NEVER allows shell chaining).
-export const SCOPED_CHAT_COMMAND_ALLOWLIST = new Set([
-  'osascript',
-  'open',
-  'shortcuts',
-  'icalbuddy',
-  'date',
-  'cal',
-  'mdfind',
-  'mdls',
-  'defaults',
-  'pbcopy',
-  'pbpaste',
-  'say',
-  'ls',
-  'find',
-  'stat',
-  'wc',
-  'head',
-  'tail',
-  'cat',
-  'grep',
-  'rg',
-  'curl',
-  'jq',
-  'sqlite3',
-  'git',
-  'diskutil',
-  'df',
-  'du',
-  'uname',
-  'which',
-  'whoami',
-]);
-
-/**
- * Extracts the single leading executable binary name ONLY when the command has ZERO
- * unquoted shell chaining, pipes, command substitutions, or redirections, and matches
- * SCOPED_CHAT_COMMAND_ALLOWLIST. Returns null for any compound, piped, or interpreter command.
- */
-export function extractScopedGrantExecutable(command) {
-  const src = String(command || '').trim();
-  if (!src) return null;
-  let inSingle = false;
-  let inDouble = false;
-  let escaped = false;
-  const unquotedTokens = [];
-  let cur = '';
-  let inTok = false;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    const next = src[i + 1] || '';
-    if (escaped) {
-      cur += ch;
-      inTok = true;
-      escaped = false;
-      continue;
-    }
-    if (ch === '\\' && !inSingle) {
-      escaped = true;
-      inTok = true;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      inTok = true;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      inTok = true;
-      continue;
-    }
-    if (!inSingle) {
-      // Reject command substitution even inside double quotes
-      if (ch === '`' || (ch === '$' && next === '(')) return null;
-    }
-    if (!inSingle && !inDouble) {
-      if (ch === ';' || ch === '|' || ch === '&' || ch === '>' || ch === '<' || ch === '\n' || ch === '\r') {
-        return null;
-      }
-      if (/\s/.test(ch)) {
-        if (inTok) {
-          unquotedTokens.push(cur);
-          cur = '';
-          inTok = false;
-        }
-        continue;
-      }
-    }
-    cur += ch;
-    inTok = true;
-  }
-  if (inSingle || inDouble) return null;
-  if (inTok) unquotedTokens.push(cur);
-  // Skip leading VAR=value env assignments
-  let idx = 0;
-  while (idx < unquotedTokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(unquotedTokens[idx])) {
-    idx++;
-  }
-  const rawBin = unquotedTokens[idx];
-  if (!rawBin) return null;
-  const base = path.basename(rawBin).toLowerCase();
-  return SCOPED_CHAT_COMMAND_ALLOWLIST.has(base) ? base : null;
-}
-
-function canonicalJson(obj) {
-  if (obj === null || typeof obj !== 'object') return JSON.stringify(obj);
-  if (Array.isArray(obj)) return `[${obj.map(canonicalJson).join(',')}]`;
-  const keys = Object.keys(obj).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
-}
-
-export function computePlanDigest(fields) {
-  return crypto.createHash('sha256').update(canonicalJson(fields)).digest('hex');
-}
-
-/**
- * Resolves a workspace binding identity for extension plans:
- * - `null` / empty -> `'(no_workspace)'` (unbound chat; catches unbound -> bound drift!)
- * - existing directory -> exact canonical realpath via `resolveWorkspaceRoot`
- * - unmaterialized lazy isolated workspace dir -> deepest-existing-ancestor realpath + tail
- *   (so `/var/.../chat-x` and `/private/var/.../chat-x` match identically before & after mkdir!)
- */
-export function resolveWorkspaceBindingPath(rawRoot) {
-  if (!rawRoot || typeof rawRoot !== 'string' || !rawRoot.trim()) {
-    return '(no_workspace)';
-  }
-  if (fs.existsSync(rawRoot)) {
-    return resolveWorkspaceRoot(rawRoot, { createIfMissing: false });
-  }
-  const abs = path.resolve(rawRoot);
-  const tail = [];
-  let cur = abs;
-  while (cur && !fs.existsSync(cur)) {
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    tail.unshift(path.basename(cur));
-    cur = parent;
-  }
-  const baseReal = cur && fs.existsSync(cur) ? fs.realpathSync.native(cur) : cur;
-  return tail.length > 0 ? path.join(baseReal, ...tail) : baseReal;
-}
-
+import {
+  DEFAULT_CHAT_SHELL_GRANT_TTL_MS,
+  DEFAULT_GRANT_TTL_MS,
+  DEFAULT_PLAN_TTL_MS,
+  SCOPED_CHAT_COMMAND_ALLOWLIST,
+  WORKSPACE_GRANT_ACTIONS,
+  WORKSPACE_YOLO_ACTIONS,
+  WORKSPACE_YOLO_VAULT_DELETE_ACTIONS,
+  computePlanDigest,
+  extractScopedGrantExecutable,
+  isPayloadEligibleForScopedShellGrant,
+  resolveWorkspaceBindingPath,
+} from './tools/authority_command_helpers.mjs';
+import {
+  commandRunsSafeGitInit,
+  commandTouchesGitHooksOrShellStartup,
+  isPureLocalGitChain,
+} from './tools/workspace_ntfs_guards.mjs';
+export {
+  DEFAULT_PLAN_TTL_MS,
+  SCOPED_CHAT_COMMAND_ALLOWLIST,
+  WORKSPACE_GRANT_ACTIONS,
+  WORKSPACE_YOLO_ACTIONS,
+  WORKSPACE_YOLO_VAULT_DELETE_ACTIONS,
+  computePlanDigest,
+  extractScopedGrantExecutable,
+  resolveWorkspaceBindingPath,
+};
 function buildExtPlanProvenance(plan) {
   if (!plan || plan.action !== 'ext_mcp_call') return {};
   const p = plan.proposed_payload || {};
@@ -193,7 +58,6 @@ function buildExtPlanProvenance(plan) {
     tool_digest: p.tool_digest || null,
   };
 }
-
 /**
  * Normalizes a tool-supplied `require_approval` argument cleanly without
  * weakening boolean true or truthy string/numeric variants ("true", "1", 1).
@@ -205,7 +69,6 @@ export function parseExplicitApprovalFlag(val) {
   }
   return false;
 }
-
 /**
  * Narrow authority-tightening detector: can ONLY escalate an operation from
  * standing workspace grant to explicit user confirmation card, NEVER weaken
@@ -213,18 +76,11 @@ export function parseExplicitApprovalFlag(val) {
  */
 export function userRequestedExplicitApproval(userText) {
   if (!userText || typeof userText !== 'string') return false;
-  // Strip conditional deference ("ask for approval if required / needed / necessary")
-  // so conditional wording honors an active workspace grant/YOLO rather than forcing
-  // redundant per-action prompts, while unconditional confirmation requests ALWAYS prompt.
-  const strippedConditional = userText.replace(
-    /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation))\s+if\s+(?:it\s+is\s+|deemed\s+)?(?:required|needed|necessary)\b/gi,
-    ' ',
-  );
-  return /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:first\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:ask|confirm|check)\s+(?:with\s+me\s+|me\s+)?(?:first\s+)?before\s+(?:creating|editing|replacing|overwriting|modifying|deleting|copying|writing|running|changing|updating)|(?:wait|pause)\s+(?:for|until)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|wait\s+until\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:get|obtain)\s+my\s+(?:explicit\s+)?(?:approval|confirmation)|only\s+(?:after|once|if)\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:do\s+not|don'?t|never)\s+(?:create|edit|replace|overwrite|modify|delete|copy|write|run|change|update)(?:(?!\.\s)[^!?\n]){0,90}(?:(?:without|until|before)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:without|before)\s+asking(?:\s+me)?|(?:until|before)\s+i\s+(?:explicitly\s+)?(?:approve|confirm))|(?:do\s+not|don'?t)\s+(?:touch|modify|edit|write|delete|change|overwrite|run)\b(?:(?!\.\s)[^!?\n]){0,60}\byet\b|(?:wait|hold(?:\s+off)?|pause)\s+(?:for|until)\s+(?:my\s+)?(?:go-ahead|green\s+light|say-so|ok(?:ay)?|sign-?off)|check\s+with\s+me\s+first|(?:propose|show|draft|share)\s+(?:a\s+|the\s+)?(?:plan|patch|diff|changes?)\s+(?:first(?!\s*,?\s*(?:and\s+)?then\b)|before\b)|permission\s+(?:interface|card|dialog|prompt)|require(?:s|ing)?\s+(?:my\s+)?(?:explicit\s+)?(?:confirmation|approval)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation)|confirm\s+via\s+(?:the\s+)?permission)\b/i.test(
-    strippedConditional,
-  );
+  const strippedConditional = userText
+    .replace(/\b(?:ask(?:ing)?\s+(?:me\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation))\s+if\s+(?:it\s+is\s+|deemed\s+)?(?:required|needed|necessary)\b/gi, ' ')
+    .replace(/\b(?:(?:do\s+not|don'?t|never)\s+(?:ever\s+)?(?:ask|prompt)\s+me(?:\s+(?:first|for\s+(?:approval|confirmation)|before\s+[a-z]+ing))?|(?:with\s+)?(?:no|zero|0)\s+(?:annoying\s+)?(?:permission\s+(?:interface|card|dialog|prompt)s?|approval\s+(?:popup|card|dialog|prompt)s?))\b/gi, ' ');
+  return /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:first\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:(?:ask|confirm)(?:\s+(?:with\s+)?me)?|check\s+(?:with\s+)?me)\s+(?:first\s+)?before\s+(?:creating|editing|replacing|overwriting|modifying|deleting|copying|writing|running|changing|updating)(?!(?:(?!\.\s)[^!?\n]){0,50}\b(?:that|whether|if)\b)|(?:wait|pause)\s+(?:for|until)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|wait\s+until\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:get|obtain)\s+my\s+(?:explicit\s+)?(?:approval|confirmation)|only\s+(?:after|once|if)\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:do\s+not|don'?t|never)\s+(?:create|edit|replace|overwrite|modify|delete|copy|write|run|change|update)(?:(?!\.\s)[^!?\n]){0,90}(?:(?:without|until|before)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:without|before)\s+asking(?:\s+me)?|(?:until|before)\s+i\s+(?:explicitly\s+)?(?:approve|confirm))|(?:do\s+not|don'?t)\s+(?:touch|modify|edit|write|delete|change|overwrite|run)\b(?:(?!\.\s)[^!?\n]){0,60}\byet\b(?!\s*[,;—–-]\s*(?:just|only|instead|first|edit|fix|update|write|create|modify|run|patch|change)\b)|(?:wait|hold(?:\s+off)?|pause)\s+(?:for|until)\s+(?:my\s+)?(?:go-ahead|green\s+light|say-so|ok(?:ay)?|sign-?off)|check\s+with\s+me\s+first|(?:propose|show|draft|share)\s+(?:a\s+|the\s+)?(?:plan|patch|diff|changes?)\s+(?:first(?![.,;—–-]?\s*(?:and\s+)?then\b)|before\s+(?:applying|making|editing|writing|modifying|changing|overwriting|deleting|touching|proceeding|running)\b)|(?:through|via|using|confirm\s+in)\s+(?:the\s+)?permission\s+(?:interface|card|dialog|prompt)|require(?:s|ing)?\s+(?:my\s+)?(?:explicit\s+)?(?:confirmation|approval)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation)|confirm\s+via\s+(?:the\s+)?permission)\b/i.test(strippedConditional);
 }
-
 /**
  * Narrow within-turn retraction guard for deletions: if the user explicitly
  * cancels/retracts deletion in the same turn, prevents even proposing a delete
@@ -243,20 +99,21 @@ export function userRetractedDeletionInTurn(userText) {
       /\b(?:cancel|retract|instead|do\s+not\s+delete|don'?t\s+delete)\b/i.test(userText))
   );
 }
-
 function isWorkspaceScopedCleanupNoSudo(p) {
   const cmdStr = String(p?.command || '');
+  const scopeOk =
+    p?.execution_scope === 'workspace_sandbox' ||
+    p?.requested_scope === 'workspace_sandbox' ||
+    /\b(?:Remove-Item|rmdir|rd|del)\b|[;&|]/i.test(cmdStr);
   return Boolean(
-    (p?.execution_scope === 'workspace_sandbox' || p?.requested_scope === 'workspace_sandbox') &&
+    scopeOk &&
       !p?.cwd_outside_workspace && !p?.refs_outside_workspace && !/\bsudo\b/.test(cmdStr) &&
       !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(cmdStr) &&
-      !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr) &&
-      !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(cmdStr),
+      !/\brm\s+(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--(?:recursive|force))\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr) &&
+      !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:(?:^|[\s"'(])[A-Za-z]:[\\/]*(?=\*|\s|$|["';|&)])|\.\.[\\/]|(?:^|[\s"'(])~(?:[\\/\s"';|&)]|$)|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(cmdStr),
   );
 }
-
 const TERMINAL_TURN_STATUSES = new Set(['cancelled', 'completed', 'failed', 'partial']);
-
 export class AuthorityManager {
   constructor({ db, vault, extensionManager = null, profileDir = null, workspaceBase = null, blockedLoopbackPorts = [] }) {
     this.db = db;
@@ -267,14 +124,20 @@ export class AuthorityManager {
     this.blockedLoopbackPorts = Array.isArray(blockedLoopbackPorts) ? blockedLoopbackPorts.slice() : [];
     this.chatSkillWriteGrants = new Map();
   }
-
+  resolveEffectivePermissionMode(chatId = null) {
+    if (chatId) {
+      const ov = this.db.getChat?.(chatId)?.permission_mode_override;
+      if (ov === 'strict' || ov === 'standard') return ov;
+    }
+    return this.db.getSettings?.()?.default_permission_mode || 'standard';
+  }
   grantChatSkillWrites(chatId, skillId, manifestSha256) {
-    if (!chatId || !skillId || !manifestSha256 || (this.db.getSettings?.()?.default_permission_mode || 'standard') === 'strict') return false;
+    if (!chatId || !skillId || !manifestSha256 || this.resolveEffectivePermissionMode(chatId) === 'strict') return false;
     this.chatSkillWriteGrants.set(`${chatId}::${skillId}`, { manifestSha256, grantedAt: nowIso() });
     return true;
   }
   hasChatSkillWriteGrant(chatId, skillId, manifestSha256) {
-    if (!chatId || !skillId || !manifestSha256 || (this.db.getSettings?.()?.default_permission_mode || 'standard') === 'strict') return false;
+    if (!chatId || !skillId || !manifestSha256 || this.resolveEffectivePermissionMode(chatId) === 'strict') return false;
     const g = this.chatSkillWriteGrants.get(`${chatId}::${skillId}`), liveExt = this.extensionManager?.getExtension?.(skillId);
     if (!g || g.manifestSha256 !== manifestSha256 || (liveExt && liveExt.manifest_sha256 !== manifestSha256)) { this.chatSkillWriteGrants.delete(`${chatId}::${skillId}`); return false; }
     return true;
@@ -283,13 +146,11 @@ export class AuthorityManager {
     if (!chatId) return;
     for (const k of [...this.chatSkillWriteGrants.keys()]) if (k.startsWith(`${chatId}::`)) this.chatSkillWriteGrants.delete(k);
   }
-
   setBlockedLoopbackPorts(ports = []) {
     this.blockedLoopbackPorts = Array.isArray(ports)
       ? ports.map((p) => Math.floor(Number(p))).filter((p) => Number.isInteger(p) && p > 0 && p <= 65535)
       : [];
   }
-
   #isPlanGenerationStale(plan) {
     const chat = this.db.getChat(plan.chat_id);
     if (!chat) return true;
@@ -298,7 +159,6 @@ export class AuthorityManager {
     if (!turn || TERMINAL_TURN_STATUSES.has(turn.status)) return true;
     return false;
   }
-
   getActiveWorkspaceGrant({ ownerId, chatId, workspaceRoot }) {
     if (!workspaceRoot) return null;
     const row = this.db.db
@@ -317,29 +177,29 @@ export class AuthorityManager {
     }
     if (row.workspace_root !== canonicalCurrent) return null;
     const allowedActions = JSON.parse(row.allowed_actions_json);
-    const isYolo = Array.isArray(allowedActions) && allowedActions.includes('fs_overwrite');
+    const explicitMode = typeof row.grant_mode === 'string' && row.grant_mode ? row.grant_mode : null;
+    const isYolo = explicitMode
+      ? explicitMode === 'workspace_yolo'
+      : Array.isArray(allowedActions) && allowedActions.includes('fs_overwrite');
     return {
       chat_id: row.chat_id,
       owner_id: row.owner_id,
       workspace_root: row.workspace_root,
-      mode: isYolo ? 'workspace_yolo' : 'trust_workspace',
+      mode: explicitMode || (isYolo ? 'workspace_yolo' : 'trust_workspace'),
       allow_vault_delete: Array.isArray(allowedActions) && allowedActions.includes('fs_delete'),
       allowed_actions: allowedActions,
       granted_at: row.granted_at,
       expires_at: row.expires_at,
     };
   }
-
   getEffectiveWorkspaceGrant({ ownerId, chatId, workspaceRoot }) {
-    const globalMode = this.db.getSettings?.()?.default_permission_mode || 'standard';
+    const globalMode = this.resolveEffectivePermissionMode(chatId);
     if (globalMode === 'strict') {
       return null;
     }
     const chatGrant = this.getActiveWorkspaceGrant({ ownerId, chatId, workspaceRoot });
     if (globalMode === 'standard') {
       if (chatGrant) return chatGrant;
-      // P1.3: Auto-authorize VOOL's own isolated per-chat scratchpad (`workspace/chat-<id>`) in standard mode
-      // unless the user explicitly revoked workspace trust for this chat.
       if (this.workspaceBase && workspaceRoot && workspaceRoot !== '(no_workspace)') {
         const chatRow = chatId ? this.db.getChat(chatId) : null;
         if (!chatRow?.scratchpad_auto_revoked && isManagedScratchWorkspace(workspaceRoot, this.workspaceBase)) {
@@ -408,22 +268,28 @@ export class AuthorityManager {
       expires_at: null,
     };
   }
-
   grantChatWorkspace({
     ownerId,
     chatId,
     workspaceRoot,
     mode = 'trust_workspace',
     allowVaultDelete = false,
+    includeOverwrite = false,
+    includeSandboxShell = false,
     ttlMs = DEFAULT_GRANT_TTL_MS,
   }) {
     const canonicalRoot = resolveWorkspaceRoot(workspaceRoot, { createIfMissing: false });
-    const actions =
+    const prevActive = this.getActiveWorkspaceGrant({ ownerId, chatId, workspaceRoot: canonicalRoot });
+    const keepSandboxShell = Boolean(includeSandboxShell || prevActive?.allowed_actions?.includes('shell_sandbox'));
+    const baseActions =
       mode === 'workspace_yolo'
         ? allowVaultDelete
           ? WORKSPACE_YOLO_VAULT_DELETE_ACTIONS
           : WORKSPACE_YOLO_ACTIONS
-        : WORKSPACE_GRANT_ACTIONS;
+        : includeOverwrite
+          ? WORKSPACE_YOLO_ACTIONS
+          : WORKSPACE_GRANT_ACTIONS;
+    const actions = keepSandboxShell && !baseActions.includes('shell_sandbox') ? [...baseActions, 'shell_sandbox'] : baseActions;
     const boundedTtl =
       typeof ttlMs === 'number' && Number.isFinite(ttlMs)
         ? Math.min(ttlMs, 24 * 60 * 60 * 1000)
@@ -432,20 +298,20 @@ export class AuthorityManager {
     const expiresAt = new Date(Date.now() + boundedTtl).toISOString();
     this.db.db
       .prepare(
-        `INSERT INTO workspace_grants (chat_id, owner_id, workspace_root, allowed_actions_json, granted_at, expires_at, revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL)
+        `INSERT INTO workspace_grants (chat_id, owner_id, workspace_root, allowed_actions_json, grant_mode, granted_at, expires_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
          ON CONFLICT(chat_id) DO UPDATE SET
            workspace_root = excluded.workspace_root,
            allowed_actions_json = excluded.allowed_actions_json,
+           grant_mode = excluded.grant_mode,
            granted_at = excluded.granted_at,
            expires_at = excluded.expires_at,
            revoked_at = NULL`,
       )
-      .run(chatId, ownerId, canonicalRoot, JSON.stringify(actions), grantedAt, expiresAt);
+      .run(chatId, ownerId, canonicalRoot, JSON.stringify(actions), mode, grantedAt, expiresAt);
     this.db.updateChat(chatId, { scratchpad_auto_revoked: false });
     return this.getActiveWorkspaceGrant({ ownerId, chatId, workspaceRoot: canonicalRoot });
   }
-
   revokeChatWorkspace(chatId, { markScratchpadRevoked = true } = {}) {
     const ts = nowIso();
     this.db.db.prepare('UPDATE workspace_grants SET revoked_at = ? WHERE chat_id = ?').run(ts, chatId);
@@ -455,7 +321,6 @@ export class AuthorityManager {
     this.revokeChatShellGrants(chatId);
     this.revokeChatSkillWriteGrants(chatId);
   }
-
   grantChatShellScope({
     ownerId,
     chatId,
@@ -486,7 +351,6 @@ export class AuthorityManager {
       .run(id, chatId, ownerId, executionScope, normBin, grantedAt, expiresAt);
     return this.getActiveChatShellGrant({ ownerId, chatId, executionScope, commandBin: normBin });
   }
-
   getActiveChatShellGrant({ ownerId, chatId, executionScope, commandBin }) {
     if (!chatId || !executionScope || !commandBin) return null;
     const normBin = executionScope === 'workspace_sandbox' ? '*' : String(commandBin).trim().toLowerCase();
@@ -501,12 +365,10 @@ export class AuthorityManager {
     if (Date.now() > Date.parse(row.expires_at)) return null;
     return row;
   }
-
   revokeChatShellGrants(chatId) {
     const ts = nowIso();
     this.db.db.prepare('UPDATE chat_shell_grants SET revoked_at = ? WHERE chat_id = ? AND revoked_at IS NULL').run(ts, chatId);
   }
-
   /**
    * Builds and persists an immutable OperationPlan after checking canonical
    * containment of EVERY operand BEFORE any preview, read, or mutation.
@@ -529,25 +391,25 @@ export class AuthorityManager {
     stickyExplicitInTurn = false,
     ttlMs = DEFAULT_PLAN_TTL_MS,
   }) {
-    const isExtMcp = action === 'ext_mcp_call';
-    const isWorkspaceBind = action === 'workspace_bind';
-    const isSkillSave = action === 'skill_save';
-    const isSkillRun = action === 'ext_skill_run';
-    const canonicalRoot =
-      isExtMcp || isWorkspaceBind || isSkillSave || isSkillRun
-        ? resolveWorkspaceBindingPath(workspaceRoot)
-        : resolveWorkspaceRoot(workspaceRoot, { createIfMissing: false });
-    const globalMode = this.db.getSettings?.()?.default_permission_mode || 'standard';
+    const isExtMcp = action === 'ext_mcp_call', isWorkspaceBind = action === 'workspace_bind', isSkillSave = action === 'skill_save', isSkillRun = action === 'ext_skill_run', isWebEgress = action === 'web_egress';
+    const canonicalRoot = isExtMcp || isWorkspaceBind || isSkillSave || isSkillRun || isWebEgress
+      ? resolveWorkspaceBindingPath(workspaceRoot)
+      : resolveWorkspaceRoot(workspaceRoot, { createIfMissing: false });
+    const globalMode = this.resolveEffectivePermissionMode(chatId);
     const activeGrant =
       canonicalRoot !== '(no_workspace)' && fs.existsSync(canonicalRoot)
         ? this.getEffectiveWorkspaceGrant({ ownerId, chatId, workspaceRoot: canonicalRoot })
         : null;
-
-    // MANDATORY AUTHORITY INVARIANT: Explicit approval (from action policy, user text,
-    // tool argument require_approval=true, or sticky turn retry) ALWAYS overrides every
-    // standing workspace grant (trust_workspace, workspace_yolo, allow_vault_delete, global setting).
     const explicitReasons = [];
-    if (requiresExplicitApproval) explicitReasons.push('action_or_caller_policy');
+    const touchesGitHooksOrShellStartup = Boolean(
+      action === 'shell_run' && commandTouchesGitHooksOrShellStartup(String(proposedPayload?.command || '')),
+    );
+    const payloadExplicitShell = Boolean(
+      action === 'shell_run' &&
+        (touchesGitHooksOrShellStartup ||
+          (proposedPayload?.touches_protected_git_or_shell_config && globalMode !== 'host_yolo')),
+    );
+    if (requiresExplicitApproval || payloadExplicitShell) explicitReasons.push('action_or_caller_policy');
     if (parseExplicitApprovalFlag(toolRequestedExplicit)) explicitReasons.push('tool_arg_require_approval');
     if (userRequestedExplicit) explicitReasons.push('user_text_explicit_approval');
     if (stickyExplicitInTurn) explicitReasons.push('sticky_explicit_approval_in_turn');
@@ -557,32 +419,30 @@ export class AuthorityManager {
       action === 'shell_run' && proposedPayload?.execution_scope === 'workspace_sandbox';
     const hardExplicitOverride = Boolean(
       globalMode === 'strict' ||
+        payloadExplicitShell ||
         parseExplicitApprovalFlag(toolRequestedExplicit) ||
         userRequestedExplicit ||
         stickyExplicitInTurn,
     );
-    const scopedGrantCmd =
-      action === 'shell_run' && !hardExplicitOverride && !proposedPayload?.cwd_outside_workspace
-        ? extractScopedGrantExecutable(proposedPayload?.command)
-        : null;
-    const activeShellGrant =
-      action === 'shell_run' && !hardExplicitOverride && !proposedPayload?.cwd_outside_workspace
-        ? isUnconfinedShell && scopedGrantCmd
+    const grantEligiblePayload = action === 'shell_run' && !hardExplicitOverride && isPayloadEligibleForScopedShellGrant(proposedPayload);
+    const scopedGrantCmd = grantEligiblePayload ? extractScopedGrantExecutable(proposedPayload?.command) : null;
+    const activeShellGrant = grantEligiblePayload
+      ? isUnconfinedShell && scopedGrantCmd
+        ? this.getActiveChatShellGrant({
+            ownerId,
+            chatId,
+            executionScope: 'host_unconfined',
+            commandBin: scopedGrantCmd,
+          })
+        : isSandboxShell
           ? this.getActiveChatShellGrant({
               ownerId,
               chatId,
-              executionScope: 'host_unconfined',
-              commandBin: scopedGrantCmd,
+              executionScope: 'workspace_sandbox',
+              commandBin: '*',
             })
-          : isSandboxShell
-            ? this.getActiveChatShellGrant({
-                ownerId,
-                chatId,
-                executionScope: 'workspace_sandbox',
-                commandBin: '*',
-              })
-            : null
-        : null;
+          : null
+      : null;
     const finalProposedPayload =
       action === 'shell_run' && proposedPayload && typeof proposedPayload === 'object'
         ? {
@@ -591,25 +451,14 @@ export class AuthorityManager {
             ...(isSandboxShell && !hardExplicitOverride ? { scoped_grant_sandbox_eligible: true } : {}),
           }
         : proposedPayload;
-
-    if (isUnconfinedShell) {
-      explicitReasons.push('unconfined_host_scope_requires_distinct_approval');
-    }
-    if (isWorkspaceBind) {
-      explicitReasons.push('folder_access_bind_requires_explicit_approval');
-    }
-    if (isSkillSave) {
-      explicitReasons.push('skill_save_requires_explicit_approval');
-    }
-    if (isSkillRun) {
-      explicitReasons.push('skill_run_requires_explicit_approval');
-    }
+    if (isUnconfinedShell) explicitReasons.push('unconfined_host_scope_requires_distinct_approval');
+    if (isWorkspaceBind) explicitReasons.push('folder_access_bind_requires_explicit_approval');
+    if (isSkillSave) explicitReasons.push('skill_save_requires_explicit_approval');
+    if (isSkillRun) explicitReasons.push('skill_run_requires_explicit_approval');
+    if (isWebEgress) explicitReasons.push('web_egress_requires_explicit_approval');
     const effectiveRequiresExplicit = explicitReasons.length > 0;
-
     const eligibleForWorkspaceGrant =
       globalMode !== 'strict' && (WORKSPACE_GRANT_ACTIONS.includes(action) || action === 'fs_overwrite') && !effectiveRequiresExplicit;
-
-    // Supported choices strictly reflect backend-enforced policy (zero silent scope weakening!)
     const hasSkillConflicts =
       isSkillSave &&
       Array.isArray(finalProposedPayload?.conflicting_skills) &&
@@ -621,11 +470,9 @@ export class AuthorityManager {
         : eligibleForWorkspaceGrant && !(activeGrant && activeGrant.allowed_actions?.includes(action))
           ? ['allow_once', 'allow_workspace', 'deny']
           : ['allow_once', 'deny'];
-
     const chatRow = this.db.getChat(chatId);
     const turnRow = this.db.getTurn(turnId);
     const lifecycleGeneration = Number(turnRow?.lifecycle_generation ?? chatRow?.lifecycle_generation ?? 1);
-
     const autoAllowedByGrant = Boolean(
       !effectiveRequiresExplicit &&
         activeGrant &&
@@ -658,8 +505,9 @@ export class AuthorityManager {
         yoloGrantActive,
     );
     const yoloReadonlyHostDiagAutoShell = Boolean(
-      (isUnconfinedShell || isSandboxShell) && !hardExplicitOverride && !proposedPayload?.cwd_outside_workspace &&
-        !proposedPayload?.allow_network && !proposedPayload?.has_destructive_pattern && proposedPayload?.is_readonly_host_diagnostic === true &&
+      (isUnconfinedShell || isSandboxShell) &&
+        !hardExplicitOverride && !proposedPayload?.cwd_outside_workspace && !proposedPayload?.allow_network &&
+        !proposedPayload?.has_destructive_pattern && proposedPayload?.is_readonly_host_diagnostic === true &&
         (yoloGrantActive || globalMode === 'workspace_yolo' || globalMode === 'host_yolo'),
     );
     const fullHostYoloAutoShell = Boolean(
@@ -667,9 +515,29 @@ export class AuthorityManager {
         (!proposedPayload?.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo(proposedPayload)) &&
         (globalMode === 'host_yolo' || activeGrant?.mode === 'host_yolo'),
     );
-    const readonlyGitAutoShell = Boolean((isSandboxShell || isUnconfinedShell) && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
-    const autoAllowedByShellGrant = Boolean((activeShellGrant || scratchpadAutoShell || yoloSandboxAutoShell || yoloReadonlyHostDiagAutoShell || fullHostYoloAutoShell || readonlyGitAutoShell) && !hardExplicitOverride);
-
+    const boundFolderSandboxAutoShell = Boolean(
+      isSandboxShell &&
+        globalMode !== 'strict' &&
+        !hardExplicitOverride &&
+        !proposedPayload?.touches_protected_git_or_shell_config &&
+        !proposedPayload?.cwd_outside_workspace &&
+        !proposedPayload?.allow_network &&
+        !(Array.isArray(proposedPayload?.warnings) && proposedPayload.warnings.length > 0) &&
+        activeGrant &&
+        activeGrant.workspace_root === canonicalRoot &&
+        Array.isArray(activeGrant.allowed_actions) &&
+        activeGrant.allowed_actions.includes('shell_sandbox'),
+    );
+    const readonlyGitAutoShell = Boolean(
+      (isSandboxShell || isUnconfinedShell) &&
+        globalMode !== 'strict' &&
+        !hardExplicitOverride &&
+        !proposedPayload?.cwd_outside_workspace &&
+        !proposedPayload?.allow_network &&
+        !proposedPayload?.has_destructive_pattern &&
+        proposedPayload?.is_readonly_local_git === true,
+    );
+    const autoAllowedByShellGrant = Boolean((activeShellGrant || scratchpadAutoShell || boundFolderSandboxAutoShell || yoloSandboxAutoShell || yoloReadonlyHostDiagAutoShell || fullHostYoloAutoShell || readonlyGitAutoShell) && !hardExplicitOverride);
     const planDigest = computePlanDigest({
       owner_id: ownerId,
       chat_id: chatId,
@@ -682,11 +550,9 @@ export class AuthorityManager {
       proposed_content_sha256: proposedContentSha256,
       requires_explicit_approval: effectiveRequiresExplicit,
     });
-
     const id = newId('plan');
     const createdAt = nowIso();
     const expiresAt = new Date(Date.now() + ttlMs).toISOString();
-
     this.db.db
       .prepare(
         `INSERT INTO operation_plans (
@@ -716,7 +582,6 @@ export class AuthorityManager {
         expiresAt,
         createdAt,
       );
-
     this.db.recordLifecycleEvent({
       chatId,
       turnId,
@@ -735,19 +600,16 @@ export class AuthorityManager {
         supported_choices: supportedChoices,
       },
     });
-
     return {
       plan: this.getPlan(id),
       autoAllowedByGrant,
       autoAllowedByShellGrant,
     };
   }
-
   getPlan(planId) {
     const r = this.db.db.prepare('SELECT * FROM operation_plans WHERE id = ?').get(planId);
     return r ? this.#hydratePlan(r) : null;
   }
-
   listPendingPlansForChat(chatId) {
     const rows = this.db.db
       .prepare(
@@ -758,7 +620,6 @@ export class AuthorityManager {
       .all(chatId);
     return rows.map((r) => this.#hydratePlan(r));
   }
-
   listExecutingPlansForChat(chatId) {
     const rows = this.db.db
       .prepare(
@@ -769,21 +630,18 @@ export class AuthorityManager {
       .all(chatId);
     return rows.map((r) => this.#hydratePlan(r));
   }
-
   listPlansForTurn(turnId) {
     const rows = this.db.db
       .prepare('SELECT * FROM operation_plans WHERE turn_id = ? ORDER BY created_at ASC')
       .all(turnId);
     return rows.map((r) => this.#hydratePlan(r));
   }
-
   listPlansForChat(chatId) {
     const rows = this.db.db
       .prepare('SELECT * FROM operation_plans WHERE chat_id = ? ORDER BY created_at ASC')
       .all(chatId);
     return rows.map((r) => this.#hydratePlan(r));
   }
-
   /**
    * Atomically revokes all uncommitted 'pending' plans for a chat (or specific turn),
    * increments chat.lifecycle_generation to invalidate any stale in-flight approval attempt,
@@ -795,7 +653,6 @@ export class AuthorityManager {
     let revokedPlans = [];
     let inFlightPlans = [];
     let nextGeneration = null;
-
     this.db.db.exec('BEGIN IMMEDIATE');
     try {
       if (bumpGeneration) {
@@ -805,7 +662,6 @@ export class AuthorityManager {
       }
       const genRow = this.db.db.prepare('SELECT lifecycle_generation FROM chats WHERE id = ?').get(chatId);
       nextGeneration = Number(genRow?.lifecycle_generation || 1);
-
       const pendingRows = turnId
         ? this.db.db
             .prepare("SELECT * FROM operation_plans WHERE chat_id = ? AND turn_id = ? AND status = 'pending'")
@@ -813,7 +669,6 @@ export class AuthorityManager {
         : this.db.db
             .prepare("SELECT * FROM operation_plans WHERE chat_id = ? AND status = 'pending'")
             .all(chatId);
-
       const execRows = turnId
         ? this.db.db
             .prepare("SELECT * FROM operation_plans WHERE chat_id = ? AND turn_id = ? AND status = 'executing'")
@@ -821,7 +676,6 @@ export class AuthorityManager {
         : this.db.db
             .prepare("SELECT * FROM operation_plans WHERE chat_id = ? AND status = 'executing'")
             .all(chatId);
-
       for (const r of pendingRows) {
         const plan = this.#hydratePlan(r);
         const targetPaths = Array.isArray(plan.operands) ? plan.operands.map((o) => o.relative_path).filter(Boolean) : [];
@@ -867,14 +721,12 @@ export class AuthorityManager {
           revokedPlans.push(this.getPlan(plan.id));
         }
       }
-
       inFlightPlans = execRows.map((r) => this.#hydratePlan(r));
       this.db.db.exec('COMMIT');
     } catch (err) {
       this.db.db.exec('ROLLBACK');
       throw err;
     }
-
     for (const rp of revokedPlans) {
       this.db.recordLifecycleEvent({
         chatId,
@@ -890,7 +742,6 @@ export class AuthorityManager {
         },
       });
     }
-
     return {
       revoked_plans: revokedPlans,
       revoked_plan_ids: revokedPlans.map((p) => p.id),
@@ -899,7 +750,6 @@ export class AuthorityManager {
       lifecycle_generation: nextGeneration,
     };
   }
-
   /**
    * Atomically invalidates all pending `ext_mcp_call` plans across chats when an
    * extension is disabled/deleted, a tool authorization is revoked, or manifest/schema
@@ -916,19 +766,16 @@ export class AuthorityManager {
     const targetTools = Array.isArray(canonicalToolNames) ? new Set(canonicalToolNames) : null;
     const revokedPlans = [];
     const touchedChatIds = new Set();
-
     this.db.db.exec('BEGIN IMMEDIATE');
     try {
       const pendingRows = this.db.db
         .prepare("SELECT * FROM operation_plans WHERE action = 'ext_mcp_call' AND status = 'pending'")
         .all();
-
       for (const r of pendingRows) {
         const plan = this.#hydratePlan(r);
         const payload = plan.proposed_payload || {};
         if (payload.extension_id !== extId) continue;
         if (targetTools && !targetTools.has(payload.canonical_tool_name)) continue;
-
         if (staleOnly && this.extensionManager) {
           try {
             this.extensionManager.assertMcpCallAuthorized({
@@ -939,10 +786,8 @@ export class AuthorityManager {
             });
             continue; // Still valid and non-stale
           } catch {
-            // Stale or revoked -> invalidate below!
           }
         }
-
         const revokeResult = {
           ok: false,
           cancelled_by_user: false,
@@ -958,7 +803,6 @@ export class AuthorityManager {
               ? `Pending extension call invalidated because extension "${extId}" manifest or schema changed.`
               : `Pending extension call invalidated because extension "${extId}" or tool authorization was revoked.`,
         };
-
         const upd = this.db.db
           .prepare(
             `UPDATE operation_plans
@@ -983,7 +827,6 @@ export class AuthorityManager {
           revokedPlans.push(this.getPlan(plan.id));
         }
       }
-
       for (const cid of touchedChatIds) {
         this.db.db
           .prepare('UPDATE chats SET lifecycle_generation = COALESCE(lifecycle_generation, 1) + 1, updated_at = ? WHERE id = ?')
@@ -994,7 +837,6 @@ export class AuthorityManager {
       this.db.db.exec('ROLLBACK');
       throw err;
     }
-
     for (const rp of revokedPlans) {
       this.db.recordLifecycleEvent({
         chatId: rp.chat_id,
@@ -1010,13 +852,11 @@ export class AuthorityManager {
         },
       });
     }
-
     return {
       revoked_plans: revokedPlans,
       revoked_plan_ids: revokedPlans.map((p) => p.id),
     };
   }
-
   cancelPendingPlansForTurn(turnId, { reason = 'cancelled_by_user', bumpGeneration = false } = {}) {
     const turn = this.db.getTurn(turnId);
     if (!turn) return { revoked_plans: [], revoked_plan_ids: [], in_flight_plans: [], in_flight_plan_ids: [] };
@@ -1027,7 +867,6 @@ export class AuthorityManager {
       bumpGeneration,
     });
   }
-
   /**
    * Atomically validates and claims a pending plan inside SQLite BEGIN IMMEDIATE:
    * - Serializes strictly against concurrent cancellation and duplicate approval requests.
@@ -1038,12 +877,10 @@ export class AuthorityManager {
     if (!['allow_once', 'allow_unconfined_once', 'allow_workspace', 'allow_keep_both', 'deny'].includes(decision)) {
       throw new WorkspaceError('invalid_decision', `Unsupported decision: ${decision}`);
     }
-
     const decisionAt = nowIso();
     let outcome = null;
     let rejectionEvent = null;
     let inTxn = false;
-
     this.db.db.exec('BEGIN IMMEDIATE');
     inTxn = true;
     try {
@@ -1055,10 +892,7 @@ export class AuthorityManager {
         inTxn = false;
         throw new WorkspaceError('plan_not_found', 'Pending approval plan not found for this chat.');
       }
-
       const hydrated = this.#hydratePlan(row);
-
-      // Idempotent replay of already committed plan: return stored receipt, never execute twice!
       if (hydrated.status === 'committed') {
         this.db.db.exec('COMMIT');
         inTxn = false;
@@ -1067,7 +901,6 @@ export class AuthorityManager {
           plan: hydrated,
         };
       }
-
       if (hydrated.status === 'executing') {
         rejectionEvent = {
           chatId,
@@ -1084,7 +917,6 @@ export class AuthorityManager {
           `Approval plan ${planId} is already executing and cannot be dispatched twice.`,
         );
       }
-
       if (hydrated.status !== 'pending') {
         rejectionEvent = {
           chatId,
@@ -1101,23 +933,14 @@ export class AuthorityManager {
           `Approval plan ${planId} is already ${hydrated.status} and cannot be resumed.`,
         );
       }
-
       if (Date.now() > Date.parse(hydrated.expires_at)) {
-        this.db.db
-          .prepare("UPDATE operation_plans SET status = 'expired', decision_at = ? WHERE id = ? AND status = 'pending'")
-          .run(decisionAt, planId);
+        this.db.db.prepare("UPDATE operation_plans SET status = 'expired', decision_at = ? WHERE id = ? AND status = 'pending'").run(decisionAt, planId);
+        this.db.db.prepare("UPDATE turns SET status = 'failed', error_code = 'plan_expired', error_message = COALESCE(error_message, 'Approval plan expired before confirmation.'), completed_at = COALESCE(completed_at, ?) WHERE id = ? AND status = 'waiting_approval'").run(decisionAt, hydrated.turn_id);
         this.db.db.exec('COMMIT');
         inTxn = false;
-        this.db.recordLifecycleEvent({
-          chatId,
-          turnId: hydrated.turn_id,
-          planId: hydrated.id,
-          eventType: 'approval_rejected_stale',
-          details: { reason: 'plan_expired', decision },
-        });
+        this.db.recordLifecycleEvent({ chatId, turnId: hydrated.turn_id, planId: hydrated.id, eventType: 'approval_rejected_stale', details: { reason: 'plan_expired', decision } });
         throw new WorkspaceError('plan_expired', 'Approval plan expired before confirmation.');
       }
-
       const chat = this.db.getChat(chatId);
       const turn = this.db.getTurn(hydrated.turn_id);
       if (!chat || !turn || turn.chat_id !== chatId) {
@@ -1128,7 +951,6 @@ export class AuthorityManager {
         inTxn = false;
         throw new WorkspaceError('turn_cancelled', 'Owner turn is no longer active; pending operation invalidated.');
       }
-
       if (
         TERMINAL_TURN_STATUSES.has(turn.status) ||
         Number(chat.lifecycle_generation || 1) !== Number(hydrated.lifecycle_generation || 1)
@@ -1162,7 +984,6 @@ export class AuthorityManager {
         });
         throw new WorkspaceError('turn_cancelled', 'Turn was cancelled or superseded; pending operation cannot resume.');
       }
-
       if (decision === 'deny') {
         const isRestore = hydrated.action === 'fs_restore';
         const isShell = hydrated.action === 'shell_run';
@@ -1264,7 +1085,6 @@ export class AuthorityManager {
         });
         return { kind: 'denied', plan: denied };
       }
-
       const isUnconfinedShellPlan =
         hydrated.action === 'shell_run' && hydrated.proposed_payload?.execution_scope === 'host_unconfined';
       if (isUnconfinedShellPlan && (decision === 'allow_once' || decision === 'allow_workspace')) {
@@ -1277,7 +1097,6 @@ export class AuthorityManager {
         scopeErr.statusCode = 409;
         throw scopeErr;
       }
-
       if (!hydrated.supported_choices.includes(decision)) {
         this.db.db.exec('COMMIT');
         inTxn = false;
@@ -1286,8 +1105,6 @@ export class AuthorityManager {
           `Decision "${decision}" is not supported for action "${hydrated.action}". Supported: ${hydrated.supported_choices.join(', ')}.`,
         );
       }
-
-      // P1-3: Never execute a parked plan if tools were disabled on this chat!
       if (chat.tools_enabled === false) {
         const disabledResult = {
           ok: false,
@@ -1304,7 +1121,6 @@ export class AuthorityManager {
         inTxn = false;
         throw new WorkspaceError('tools_disabled', disabledResult.error);
       }
-
       if (['ext_mcp_call', 'workspace_bind', 'skill_save', 'ext_skill_run'].includes(hydrated.action)) {
         const currentBinding = resolveWorkspaceBindingPath(chat.workspace_root);
         if (currentBinding !== hydrated.workspace_root) {
@@ -1332,7 +1148,6 @@ export class AuthorityManager {
           inTxn = false;
           throw new WorkspaceError('workspace_drift', 'Chat workspace root is no longer bound.');
         }
-
         const currentCanonicalRoot = resolveWorkspaceRoot(chat.workspace_root, { createIfMissing: false });
         if (currentCanonicalRoot !== hydrated.workspace_root) {
           this.db.db
@@ -1346,7 +1161,6 @@ export class AuthorityManager {
           );
         }
       }
-
       const expectedDigest = computePlanDigest({
         owner_id: hydrated.owner_id,
         chat_id: hydrated.chat_id,
@@ -1367,7 +1181,6 @@ export class AuthorityManager {
         inTxn = false;
         throw new WorkspaceError('plan_digest_mismatch', 'Stored operation plan failed integrity verification.');
       }
-
       const claimed = this.db.db
         .prepare("UPDATE operation_plans SET status = 'executing', decision_at = ? WHERE id = ? AND status = 'pending'")
         .run(decisionAt, planId);
@@ -1384,12 +1197,10 @@ export class AuthorityManager {
         try {
           this.db.db.exec('ROLLBACK');
         } catch {
-          // ignore
         }
       }
       throw err;
     }
-
     this.db.recordLifecycleEvent({
       chatId,
       turnId: outcome.plan.turn_id,
@@ -1400,7 +1211,6 @@ export class AuthorityManager {
     });
     return outcome;
   }
-
   /**
    * Resolves a pending plan by exact (planId, chatId, ownerId, lifecycle_generation).
    * - Never selects a waiting neighbor.
@@ -1425,7 +1235,6 @@ export class AuthorityManager {
         result: claim.plan.result,
       };
     }
-
     return this.executeApprovedPlan({
       plan: claim.plan,
       decision,
@@ -1434,7 +1243,6 @@ export class AuthorityManager {
       decisionAtOverride: claim.decisionAt,
     });
   }
-
   /**
    * Executes an already-authorized (standing grant or atomically claimed) plan after
    * full canonical revalidation of paths, symlinks, preimage hashes, and cancellation boundary.
@@ -1448,10 +1256,6 @@ export class AuthorityManager {
     grantWorkspaceEdits = false,
   }) {
     const decisionAt = decisionAtOverride || nowIso();
-
-    // HARD FINAL MUTATION BOUNDARY INVARIANT:
-    // No standing workspace grant may EVER execute a plan that requires explicit approval,
-    // nor execute after a workspace grant has been revoked/expired or without matching action scope.
     if (decision === 'workspace_grant') {
       if (plan.requires_explicit_approval) {
         this.db.recordLifecycleEvent({
@@ -1497,8 +1301,6 @@ export class AuthorityManager {
         );
       }
     }
-
-    // If entering via standing workspace_grant without #claimPlanAtomically, atomically claim pending -> executing now!
     if (!alreadyClaimed) {
       let inTxn = false;
       this.db.db.exec('BEGIN IMMEDIATE');
@@ -1528,15 +1330,12 @@ export class AuthorityManager {
           try {
             this.db.db.exec('ROLLBACK');
           } catch {
-            // ignore
           }
         }
         throw err;
       }
     }
-
     try {
-      // Revalidate plan digest integrity
       const expectedDigest = computePlanDigest({
         owner_id: plan.owner_id,
         chat_id: plan.chat_id,
@@ -1552,8 +1351,6 @@ export class AuthorityManager {
       if (expectedDigest !== plan.plan_digest) {
         throw new WorkspaceError('plan_digest_mismatch', 'Stored operation plan failed integrity verification.');
       }
-
-      // Final effect-boundary revocation check BEFORE any irrevocable OS write!
       if (signal?.aborted || this.#isPlanGenerationStale(plan)) {
         const cancelRes = {
           ok: false,
@@ -1578,14 +1375,12 @@ export class AuthorityManager {
         });
         throw new WorkspaceError('turn_cancelled', cancelRes.message);
       }
-
       const payload = plan.proposed_payload;
       const pre = plan.expected_preimage;
       let effectResult;
       const effectId = newId('eff');
-
       if (plan.action === 'fs_create') {
-        const stat = safeStatPath(plan.workspace_root, payload.relative_path);
+        const stat = safeStatPath(plan.workspace_root, payload.relative_path, { profileDir: this.profileDir });
         if (stat.exists) {
           throw new WorkspaceError(
             'preimage_drift',
@@ -1600,12 +1395,13 @@ export class AuthorityManager {
         }
         effectResult = safeWriteBytes(plan.workspace_root, payload.relative_path, buf, {
           mode: 'create_only',
+          profileDir: this.profileDir,
         });
         if (payload.compiled_format) effectResult.compiled_format = payload.compiled_format;
         effectResult.file_modified = true;
         effectResult.ends_with_newline = buf.length > 0 && buf[buf.length - 1] === 0x0a;
       } else if (plan.action === 'fs_overwrite' || plan.action === 'fs_edit') {
-        const current = safeReadBytes(plan.workspace_root, payload.relative_path, { maxBytes: 50 * 1024 * 1024 });
+        const current = safeReadBytes(plan.workspace_root, payload.relative_path, { maxBytes: 50 * 1024 * 1024, profileDir: this.profileDir });
         if (current.sha256 !== pre.sha256) {
           throw new WorkspaceError(
             'preimage_drift',
@@ -1621,6 +1417,7 @@ export class AuthorityManager {
         effectResult = safeWriteBytes(plan.workspace_root, payload.relative_path, buf, {
           mode: 'overwrite',
           expectedSha256: pre.sha256,
+          profileDir: this.profileDir,
         });
         if (payload.compiled_format) effectResult.compiled_format = payload.compiled_format;
         effectResult.previous_sha256 = pre.sha256;
@@ -1628,14 +1425,14 @@ export class AuthorityManager {
         effectResult.file_modified = true;
         effectResult.ends_with_newline = buf.length > 0 && buf[buf.length - 1] === 0x0a;
       } else if (plan.action === 'fs_copy_new') {
-        const srcStat = safeStatPath(plan.workspace_root, payload.source_relative_path);
+        const srcStat = safeStatPath(plan.workspace_root, payload.source_relative_path, { profileDir: this.profileDir });
         if (!srcStat.exists || srcStat.sha256 !== pre.source_sha256) {
           throw new WorkspaceError(
             'preimage_drift',
             `Copy source "${payload.source_relative_path}" changed on disk since preview.`,
           );
         }
-        const dstStat = safeStatPath(plan.workspace_root, payload.destination_relative_path);
+        const dstStat = safeStatPath(plan.workspace_root, payload.destination_relative_path, { profileDir: this.profileDir });
         if (dstStat.exists) {
           throw new WorkspaceError(
             'preimage_drift',
@@ -1646,11 +1443,11 @@ export class AuthorityManager {
           plan.workspace_root,
           payload.source_relative_path,
           payload.destination_relative_path,
-          { allowOverwrite: false },
+          { allowOverwrite: false, profileDir: this.profileDir },
         );
         effectResult.file_modified = true;
       } else if (plan.action === 'fs_mkdir') {
-        effectResult = safeMkdir(plan.workspace_root, payload.relative_path);
+        effectResult = safeMkdir(plan.workspace_root, payload.relative_path, { profileDir: this.profileDir });
         effectResult.file_modified = Boolean(effectResult.created);
       } else if (plan.action === 'fs_delete') {
         effectResult = this.vault.deleteFile({
@@ -1664,8 +1461,7 @@ export class AuthorityManager {
         });
         effectResult.file_modified = true;
       } else if (plan.action === 'fs_restore') {
-        // Re-check canonical path absence before restore
-        resolveConfinedPath(plan.workspace_root, payload.relative_path, { allowMissingLeaf: true });
+        resolveConfinedPath(plan.workspace_root, payload.relative_path, { allowMissingLeaf: true, profileDir: this.profileDir });
         effectResult = this.vault.restoreFile({
           ownerId: plan.owner_id,
           turnId: plan.turn_id,
@@ -1676,7 +1472,6 @@ export class AuthorityManager {
         });
         effectResult.file_modified = true;
       } else if (plan.action === 'workspace_bind') {
-        // Re-validate host directory canonically right at commit boundary (prevents TOCTOU symlink swaps)
         const verified = resolveApprovedHostDirectory(payload.target_path, {
           profileDir: this.profileDir,
           allowCreateNewLeaf: Boolean(payload.will_create_directory),
@@ -1694,11 +1489,9 @@ export class AuthorityManager {
           if (fs.realpathSync.native(verified.canonical_path) !== payload.target_path) throw new WorkspaceError('preimage_drift', `Created folder "${verified.canonical_path}" resolved differently after creation.`);
           createdDirectory = true;
         }
-        // CRITICAL SECURITY INVARIANT: Revoke any prior standing workspace grant (Trust/YOLO)
-        // so write permissions granted on an old folder NEVER carry over to the newly bound folder!
         this.revokeChatWorkspace(plan.chat_id, { markScratchpadRevoked: false });
         this.db.updateChat(plan.chat_id, { workspace_root: verified.canonical_path });
-        const liveGlobalMode = this.db.getSettings?.()?.default_permission_mode || 'standard';
+        const liveGlobalMode = this.resolveEffectivePermissionMode(plan.chat_id);
         let grantedEditsInFolder = false;
         if (grantWorkspaceEdits && liveGlobalMode !== 'strict') {
           this.grantChatWorkspace({
@@ -1706,12 +1499,7 @@ export class AuthorityManager {
             chatId: plan.chat_id,
             workspaceRoot: verified.canonical_path,
             mode: 'trust_workspace',
-          });
-          this.grantChatShellScope({
-            ownerId: plan.owner_id,
-            chatId: plan.chat_id,
-            executionScope: 'workspace_sandbox',
-            commandBin: '*',
+            includeSandboxShell: true,
           });
           grantedEditsInFolder = true;
         }
@@ -1726,18 +1514,22 @@ export class AuthorityManager {
           prior_workspace_grant_revoked: true,
           workspace_edits_granted: grantedEditsInFolder,
           message: grantedEditsInFolder
-            ? `Folder access${createdDirectory ? ' (created)' : ''} and chat workspace edits + sandbox tests granted by user. This chat's workspace is now bound to "${verified.canonical_path}". Use relative paths from "." directly.`
+            ? `Folder access${createdDirectory ? ' (created)' : ''} and chat workspace file edits granted by user. This chat's workspace is now bound to "${verified.canonical_path}". Use relative paths from "." directly.`
             : `Folder access${createdDirectory ? ' (created)' : ''} granted by user. This chat's workspace is now bound to "${verified.canonical_path}" (Ask mode for writes/deletes). Use relative paths from "." with fs_list, fs_stat, and fs_read to inspect it.`,
         };
       } else {
         throw new WorkspaceError('unsupported_action', `Unsupported plan action: ${plan.action}`);
       }
-
-      // Mint standing workspace grant ONLY after the approved plan passes all revalidation & commits cleanly
       if (decision === 'allow_workspace' && !signal?.aborted) {
-        this.grantChatWorkspace({ ownerId: plan.owner_id, chatId: plan.chat_id, workspaceRoot: plan.workspace_root, mode: plan.action === 'fs_overwrite' ? 'workspace_yolo' : 'trust_workspace', allowVaultDelete: false });
+        this.grantChatWorkspace({
+          ownerId: plan.owner_id,
+          chatId: plan.chat_id,
+          workspaceRoot: plan.workspace_root,
+          mode: 'trust_workspace',
+          includeOverwrite: plan.action === 'fs_overwrite',
+          allowVaultDelete: false,
+        });
       }
-
       const permissionDecision =
         decision === 'workspace_grant' ? 'allowed_workspace_grant' : `approved_${decision}`;
       const committedAt = nowIso();
@@ -1756,7 +1548,6 @@ export class AuthorityManager {
         effect_id: effectId,
         result_json: terminalResult,
       });
-
       this.db.recordLifecycleEvent({
         chatId: plan.chat_id,
         turnId: plan.turn_id,
@@ -1772,7 +1563,6 @@ export class AuthorityManager {
           committed_before_cancel: Boolean(signal?.aborted),
         },
       });
-
       return {
         plan: committed,
         idempotent_replay: false,
@@ -1805,7 +1595,6 @@ export class AuthorityManager {
       throw err;
     }
   }
-
   /**
    * Async resolution entrypoint supporting both synchronous filesystem plans
    * and asynchronous governed terminal/Git plans (`shell_run`) through the exact
@@ -1825,36 +1614,33 @@ export class AuthorityManager {
     secretStore = null,
     onOutput = null,
     beforeCommitHook = null,
+    customAsyncExecutor = null,
   }) {
     if (typeof beforeCommitHook === 'function') {
       await beforeCommitHook({ stage: 'before_claim', planId, chatId, decision });
     }
-
     const claim = this.#claimPlanAtomically({ ownerId, chatId, planId, decision });
-    if (claim.kind === 'idempotent_replay') {
-      return {
-        plan: claim.plan,
-        idempotent_replay: true,
-        executed: false,
-        result: claim.plan.result,
-      };
-    }
-    if (claim.kind === 'denied') {
-      return {
-        plan: claim.plan,
-        idempotent_replay: false,
-        executed: false,
-        result: claim.plan.result,
-      };
-    }
-
+    if (claim.kind === 'idempotent_replay') return { plan: claim.plan, idempotent_replay: true, executed: false, result: claim.plan.result };
+    if (claim.kind === 'denied') return { plan: claim.plan, idempotent_replay: false, executed: false, result: claim.plan.result };
     const hydrated = claim.plan;
     const decisionAt = claim.decisionAt;
-
     if (typeof beforeCommitHook === 'function') {
       await beforeCommitHook({ stage: 'after_claim_before_effect', plan: hydrated, chatId, decision });
     }
-
+    if (hydrated.action === 'web_egress') {
+      if (signal?.aborted || this.#isPlanGenerationStale(hydrated)) {
+        const cancelRes = { ok: false, cancelled_by_user: true, cancelled_before_commit: true, file_modified: false, error_code: 'turn_cancelled', message: 'Web request cancelled before outbound transmission.' };
+        this.#markPlan(hydrated.id, { status: 'cancelled', decision_at: decisionAt, result_json: cancelRes });
+        throw new WorkspaceError('turn_cancelled', cancelRes.message);
+      }
+      const effectId = newId('eff');
+      const execResult = typeof customAsyncExecutor === 'function'
+        ? await customAsyncExecutor(hydrated, { signal, decision })
+        : { ok: false, error_code: 'unsupported_web_egress', error: 'Web egress executor unavailable.' };
+      const terminalResult = { effect_id: effectId, decision, permission_decision: `approved_${decision}`, file_modified: false, ...execResult };
+      const finalized = this.#markPlan(hydrated.id, { status: execResult?.ok ? 'committed' : 'failed', decision_at: decisionAt, committed_at: execResult?.ok ? nowIso() : null, effect_id: effectId, result_json: terminalResult });
+      return { plan: finalized, idempotent_replay: false, executed: true, result: terminalResult };
+    }
     if (hydrated.action === 'skill_save') {
       if (signal?.aborted || this.#isPlanGenerationStale(hydrated)) {
         const cancelRes = {
@@ -1881,7 +1667,6 @@ export class AuthorityManager {
         });
         throw new WorkspaceError('turn_cancelled', cancelRes.message);
       }
-
       const payload = hydrated.proposed_payload || {};
       if (!this.extensionManager || !this.profileDir) {
         const failRes = {
@@ -1894,7 +1679,6 @@ export class AuthorityManager {
         this.#markPlan(hydrated.id, { status: 'failed', decision_at: decisionAt, result_json: failRes });
         throw new WorkspaceError('extension_unavailable', failRes.error);
       }
-
       const effectId = newId('eff');
       const shouldDisableConflicting =
         decision !== 'allow_keep_both' && payload.disable_conflicting !== false;
@@ -2002,9 +1786,7 @@ export class AuthorityManager {
         throw err;
       }
     }
-
     if (hydrated.action === 'ext_mcp_call') {
-      // Final effect-boundary revocation check BEFORE spawning MCP extension subprocess!
       if (signal?.aborted || this.#isPlanGenerationStale(hydrated)) {
         const cancelRes = {
           ok: false,
@@ -2030,7 +1812,6 @@ export class AuthorityManager {
         });
         throw new WorkspaceError('turn_cancelled', cancelRes.message);
       }
-
       const payload = hydrated.proposed_payload || {};
       if (!this.extensionManager) {
         const failRes = {
@@ -2043,8 +1824,6 @@ export class AuthorityManager {
         this.#markPlan(hydrated.id, { status: 'failed', decision_at: decisionAt, result_json: failRes });
         throw new WorkspaceError('extension_disabled_or_revoked', failRes.error);
       }
-
-      // Live re-verification of extension enablement, authorization, AND exact manifest/tool digest!
       try {
         this.extensionManager.assertMcpCallAuthorized({
           extId: payload.extension_id,
@@ -2080,7 +1859,6 @@ export class AuthorityManager {
         });
         throw new WorkspaceError(code, msg);
       }
-
       const effectId = newId('eff');
       const execResult = await this.extensionManager.invokeMcpTool({
         extId: payload.extension_id,
@@ -2090,7 +1868,6 @@ export class AuthorityManager {
         expectedManifestSha256: payload.manifest_sha256,
         signal,
       });
-
       const wasInterrupted = Boolean(execResult.cancelled);
       const neverStarted = ['extension_unreachable', 'extension_disabled_or_revoked', 'extension_permission_stale'].includes(
         execResult.error_code,
@@ -2112,7 +1889,6 @@ export class AuthorityManager {
         effect_id: effectId,
         result_json: terminalResult,
       });
-
       this.db.recordLifecycleEvent({
         chatId: hydrated.chat_id,
         turnId: hydrated.turn_id,
@@ -2137,7 +1913,6 @@ export class AuthorityManager {
           started_before_cancel: wasInterrupted,
         },
       });
-
       return {
         plan: finalized,
         idempotent_replay: false,
@@ -2145,7 +1920,6 @@ export class AuthorityManager {
         result: terminalResult,
       };
     }
-
     if (hydrated.action === 'ext_skill_run') {
       if (signal?.aborted || this.#isPlanGenerationStale(hydrated)) {
         const cancelRes = {
@@ -2205,8 +1979,11 @@ export class AuthorityManager {
           spec.hash_verified = true;
         }
       }
+      const execWsRoot = hydrated.workspace_root && hydrated.workspace_root !== '(no_workspace)' ? hydrated.workspace_root : null;
+      const activeWsGrant = execWsRoot ? this.getEffectiveWorkspaceGrant({ ownerId, chatId: hydrated.chat_id, workspaceRoot: execWsRoot }) : null;
       const execResult = await this.extensionManager.executeSkillRun(spec, {
-        workspaceRoot: hydrated.workspace_root && hydrated.workspace_root !== '(no_workspace)' ? hydrated.workspace_root : null,
+        workspaceRoot: execWsRoot,
+        allowWorkspaceWrite: Boolean(activeWsGrant || spec.mode === 'write'),
         blockedLoopbackPorts: this.blockedLoopbackPorts,
         signal,
       });
@@ -2238,7 +2015,6 @@ export class AuthorityManager {
         result: terminalResult,
       };
     }
-
     if (hydrated.action !== 'shell_run') {
       return this.executeApprovedPlan({
         plan: hydrated,
@@ -2249,8 +2025,6 @@ export class AuthorityManager {
         grantWorkspaceEdits: Boolean(grantWorkspaceEdits),
       });
     }
-
-    // Final effect-boundary revocation check BEFORE spawning shell process!
     if (signal?.aborted || this.#isPlanGenerationStale(hydrated)) {
       const cancelRes = {
         ok: false,
@@ -2276,7 +2050,6 @@ export class AuthorityManager {
       });
       throw new WorkspaceError('turn_cancelled', cancelRes.message);
     }
-
     const payload = hydrated.proposed_payload;
     if (payload.execution_scope === 'host_unconfined' && decision !== 'allow_unconfined_once') {
       const scopeErr = new WorkspaceError(
@@ -2297,10 +2070,8 @@ export class AuthorityManager {
       });
       throw scopeErr;
     }
-
-    // Optional scoped 15-minute chat command grant requested alongside explicit user approval
-    const liveGlobalMode = this.db.getSettings?.()?.default_permission_mode || 'standard';
-    if (liveGlobalMode !== 'strict' && !payload.cwd_outside_workspace) {
+    const liveGlobalMode = this.resolveEffectivePermissionMode(chatId);
+    if (liveGlobalMode !== 'strict' && isPayloadEligibleForScopedShellGrant(payload)) {
       if (decision === 'allow_unconfined_once' && grantChatCommand && payload.execution_scope === 'host_unconfined') {
         const scopedBin = extractScopedGrantExecutable(payload.command);
         if (scopedBin) {
@@ -2331,7 +2102,7 @@ export class AuthorityManager {
         }
         cwdCheck = { canonical_path: verifiedOutside.canonical_path, is_dir: true };
       } else {
-        cwdCheck = resolveConfinedPath(hydrated.workspace_root, payload.cwd_relative || '.', { allowMissingLeaf: false });
+        cwdCheck = resolveConfinedPath(hydrated.workspace_root, payload.cwd_relative || '.', { allowMissingLeaf: false, profileDir: this.profileDir });
         if (!cwdCheck.is_dir || cwdCheck.canonical_path !== payload.cwd_canonical) {
           throw new WorkspaceError('cwd_drift', 'Working directory changed or disappeared before command execution.');
         }
@@ -2344,8 +2115,10 @@ export class AuthorityManager {
       });
       throw err;
     }
-
     const effectId = newId('eff');
+    const rawCmd = String(payload.command || '');
+    const pureLocalGit = Boolean(payload.is_local_git && isPureLocalGitChain(rawCmd));
+    const safeStandaloneGitInit = pureLocalGit && commandRunsSafeGitInit(rawCmd);
     const execResult = await executeApprovedShellCommand({
       command: payload.command,
       cwdCanonical: cwdCheck.canonical_path,
@@ -2355,11 +2128,20 @@ export class AuthorityManager {
       allowNetwork: Boolean(payload.allow_network),
       blockedLoopbackPorts: this.blockedLoopbackPorts,
       timeoutMs: payload.timeout_ms,
+      isReadOnlyLocalGit: Boolean(payload.is_readonly_local_git),
+      allowExplicitWorkspaceGitWrite: decision === 'allow_once' && pureLocalGit,
+      allowExplicitProtectedGitConfigWrite:
+        decision === 'allow_once' &&
+        pureLocalGit &&
+        Boolean(
+          safeStandaloneGitInit ||
+            (payload.touches_protected_git_or_shell_config && !commandTouchesGitHooksOrShellStartup(rawCmd)),
+        ),
+      allowExplicitGitHooksWrite: decision === 'allow_once' && safeStandaloneGitInit,
       signal,
       secretStore,
       onOutput,
     });
-
     const wasInterrupted = Boolean(execResult.cancelled);
     const terminalResult = {
       effect_id: effectId,
@@ -2371,7 +2153,6 @@ export class AuthorityManager {
       scope_disclosure: payload.scope_disclosure,
       ...execResult,
     };
-
     const nextStatus = wasInterrupted ? 'interrupted' : 'committed';
     const committed = this.#markPlan(hydrated.id, {
       status: nextStatus,
@@ -2380,7 +2161,6 @@ export class AuthorityManager {
       effect_id: effectId,
       result_json: terminalResult,
     });
-
     this.db.recordLifecycleEvent({
       chatId: hydrated.chat_id,
       turnId: hydrated.turn_id,
@@ -2396,7 +2176,6 @@ export class AuthorityManager {
         partial_side_effects_possible: wasInterrupted,
       },
     });
-
     return {
       plan: committed,
       idempotent_replay: false,
@@ -2404,7 +2183,6 @@ export class AuthorityManager {
       result: terminalResult,
     };
   }
-
   /**
    * Executes a shell_run plan authorized by an active 15-min chat_shell_grants record,
    * re-verifying the live grant, strict mode, non-outside cwd, and cancellation boundary.
@@ -2412,12 +2190,22 @@ export class AuthorityManager {
   async executeAutoGrantedShellPlanAsync({ plan, signal = null, secretStore = null, onOutput = null }) {
     const decisionAt = nowIso();
     const payload = plan.proposed_payload || {};
-    const liveGlobalMode = this.db.getSettings?.()?.default_permission_mode || 'standard';
-    if (liveGlobalMode === 'strict' || (payload.cwd_outside_workspace && liveGlobalMode !== 'host_yolo')) {
-      throw new WorkspaceError('explicit_approval_required', 'Chat shell grant cannot authorize strict or outside-workspace commands.');
+    const liveGlobalMode = this.resolveEffectivePermissionMode(plan.chat_id);
+    const touchesHooksOrStartupLive = commandTouchesGitHooksOrShellStartup(String(payload.command || ''));
+    if (
+      liveGlobalMode === 'strict' ||
+      touchesHooksOrStartupLive ||
+      (payload.touches_protected_git_or_shell_config && liveGlobalMode !== 'host_yolo') ||
+      (payload.cwd_outside_workspace && liveGlobalMode !== 'host_yolo')
+    ) {
+      throw new WorkspaceError('explicit_approval_required', 'Chat shell grant cannot authorize strict, protected-config, or outside-workspace commands.');
     }
-    const requiredBin =
-      payload.execution_scope === 'workspace_sandbox' ? '*' : extractScopedGrantExecutable(payload.command);
+    const grantEligibleLive = isPayloadEligibleForScopedShellGrant(payload);
+    const requiredBin = !grantEligibleLive
+      ? null
+      : payload.execution_scope === 'workspace_sandbox'
+        ? '*'
+        : extractScopedGrantExecutable(payload.command);
     const liveGrant = requiredBin
       ? this.getActiveChatShellGrant({
           ownerId: plan.owner_id,
@@ -2458,18 +2246,40 @@ export class AuthorityManager {
         Boolean(payload.scoped_grant_sandbox_eligible),
     );
     const liveYoloReadonlyDiagAuto = Boolean(
-      !liveGrant && (liveYoloGrantActive || liveGlobalMode === 'workspace_yolo' || liveGlobalMode === 'host_yolo') &&
+      !liveGrant &&
+        (liveYoloGrantActive || liveGlobalMode === 'workspace_yolo' || liveGlobalMode === 'host_yolo') &&
         !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_host_diagnostic === true,
     );
     const liveFullHostYoloAuto = Boolean(
       !liveGrant && (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
         (!payload.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo(payload)),
     );
-    const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_local_git === true);
-    if (!liveGrant && !liveScratchpadAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {
+    const liveBoundFolderSandboxAuto = Boolean(
+      !liveGrant &&
+        liveGlobalMode !== 'strict' &&
+        payload.execution_scope === 'workspace_sandbox' &&
+        !payload.touches_protected_git_or_shell_config &&
+        !payload.allow_network &&
+        !payload.cwd_outside_workspace &&
+        !(Array.isArray(payload.warnings) && payload.warnings.length > 0) &&
+        Boolean(payload.scoped_grant_sandbox_eligible) &&
+        liveEffectiveGrant &&
+        liveEffectiveGrant.workspace_root === plan.workspace_root &&
+        Array.isArray(liveEffectiveGrant.allowed_actions) &&
+        liveEffectiveGrant.allowed_actions.includes('shell_sandbox'),
+    );
+    const liveReadonlyGitAuto = Boolean(
+      !liveGrant &&
+        (payload.execution_scope === 'workspace_sandbox' || payload.execution_scope === 'host_unconfined') &&
+        liveGlobalMode !== 'strict' &&
+        !payload.allow_network &&
+        !payload.cwd_outside_workspace &&
+        !payload.has_destructive_pattern &&
+        payload.is_readonly_local_git === true,
+    );
+    if (!liveGrant && !liveScratchpadAuto && !liveBoundFolderSandboxAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {
       throw new WorkspaceError('explicit_approval_required', 'Chat shell grant missing, expired, or does not cover this command.');
     }
-
     let inTxn = false;
     this.db.db.exec('BEGIN IMMEDIATE');
     inTxn = true;
@@ -2498,15 +2308,13 @@ export class AuthorityManager {
         try {
           this.db.db.exec('ROLLBACK');
         } catch {
-          // ignore
         }
       }
       throw err;
     }
-
     const cwdCheck = payload.cwd_outside_workspace
       ? resolveApprovedHostDirectory(payload.cwd_canonical, { profileDir: this.profileDir })
-      : resolveConfinedPath(plan.workspace_root, payload.cwd_relative || '.', { allowMissingLeaf: false });
+      : resolveConfinedPath(plan.workspace_root, payload.cwd_relative || '.', { allowMissingLeaf: false, profileDir: this.profileDir });
     if (!cwdCheck.is_dir || cwdCheck.canonical_path !== payload.cwd_canonical) {
       this.#markPlan(plan.id, {
         status: 'failed',
@@ -2515,17 +2323,33 @@ export class AuthorityManager {
       });
       throw new WorkspaceError('cwd_drift', 'Working directory changed before command execution.');
     }
-
+    const rawAutoCmd = String(payload.command || '');
+    const pureAutoLocalGit = Boolean(payload.is_local_git && isPureLocalGitChain(rawAutoCmd));
+    const safeAutoStandaloneGitInit = pureAutoLocalGit && commandRunsSafeGitInit(rawAutoCmd);
+    const allowAutoLocalGitWrite = Boolean(
+      pureAutoLocalGit &&
+        !payload.is_readonly_local_git &&
+        !touchesHooksOrStartupLive &&
+        (liveFullHostYoloAuto || liveYoloSandboxAuto || liveScratchpadAuto || liveBoundFolderSandboxAuto || liveGrant),
+    );
     const effectId = newId('eff');
     const execResult = await executeApprovedShellCommand({
       command: payload.command,
       cwdCanonical: cwdCheck.canonical_path,
       workspaceRoot: plan.workspace_root,
       profileDir: this.profileDir,
-      executionScope: payload.execution_scope,
+      executionScope: liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && payload.sandbox_available ? 'workspace_sandbox' : payload.execution_scope,
       allowNetwork: Boolean(payload.allow_network),
       blockedLoopbackPorts: this.blockedLoopbackPorts,
       timeoutMs: payload.timeout_ms,
+      isReadOnlyLocalGit: Boolean(payload.is_readonly_local_git),
+      allowExplicitWorkspaceGitWrite: allowAutoLocalGitWrite,
+      allowExplicitProtectedGitConfigWrite: Boolean(
+        allowAutoLocalGitWrite &&
+          (safeAutoStandaloneGitInit ||
+            (liveFullHostYoloAuto && payload.touches_protected_git_or_shell_config)),
+      ),
+      allowExplicitGitHooksWrite: Boolean(allowAutoLocalGitWrite && safeAutoStandaloneGitInit),
       signal,
       secretStore,
       onOutput,
@@ -2566,7 +2390,6 @@ export class AuthorityManager {
     });
     return { plan: committed, executed: true, result: terminalResult };
   }
-
   #markPlan(planId, patch) {
     const fields = [];
     const values = [];
@@ -2578,7 +2401,6 @@ export class AuthorityManager {
     this.db.db.prepare(`UPDATE operation_plans SET ${fields.join(', ')} WHERE id = ?`).run(...values);
     return this.getPlan(planId);
   }
-
   #hydratePlan(r) {
     const parse = (s, fb) => {
       try {
@@ -2607,7 +2429,12 @@ export class AuthorityManager {
       status: r.status,
       decision_at: r.decision_at,
       committed_at: r.committed_at,
-      result: parse(r.result_json, null),
+      result: (() => {
+        const resObj = parse(r.result_json, null);
+        if (!resObj || typeof resObj !== 'object' || resObj.decision_receipt_id || r.status === 'pending' || r.status === 'executing') return resObj;
+        const tsMs = r.decision_at ? Date.parse(r.decision_at) || 0 : 0;
+        return { ...resObj, decision_receipt_id: `rcpt_${r.id}_${r.status}_${tsMs}` };
+      })(),
       effect_id: r.effect_id,
       expires_at: r.expires_at,
       created_at: r.created_at,

@@ -79,19 +79,25 @@ function closeServer(server) {
 }
 
 test('F019-19A: Tauri boot-URL race fix preserves ?boot=<nonce> across concurrent startup requests and burns after 3s grace window', async () => {
-  // 1. Verify Tauri Rust host forwards boot_url (carrying ?boot=<nonce>) to boot.js polling state
+  // 1. Verify Tauri Rust host navigates directly via boot_url (?boot=<nonce>), omits nonce from IPC DesktopRuntimeInfo.url (S2), and boot.js never races with a nonceless redirect
   const rustSrc = fs.readFileSync(
     path.join(REPO_ROOT, 'desktop', 'src-tauri', 'src', 'lib.rs'),
     'utf8',
   );
+  const bootJsSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'desktop', 'frontend-boot', 'boot.js'),
+    'utf8',
+  );
   assert.ok(
-    rustSrc.includes('info.url = Some(boot_url.clone());'),
-    'desktop/src-tauri/src/lib.rs must expose boot_url (with ?boot=<nonce>) in DesktopBootInfo so boot.js never races without nonce',
+    rustSrc.includes('info.url = Some(format!("http://127.0.0.1:{}/", port));') &&
+      rustSrc.includes('if let Ok(parsed) = boot_url.parse()') &&
+      rustSrc.includes('win.navigate(parsed)'),
+    'desktop/src-tauri/src/lib.rs must navigate main window via boot_url while keeping ?boot=<nonce> out of DesktopRuntimeInfo.url (S2)',
   );
   assert.equal(
-    rustSrc.includes('info.url = Some(target_url);'),
+    bootJsSrc.includes('location.replace'),
     false,
-    'desktop/src-tauri/src/lib.rs must not strip ?boot=<nonce> from info.url',
+    'desktop/frontend-boot/boot.js must not race win.navigate(boot_url) with a nonceless location.replace(info.url)',
   );
 
   // 2. Simulate boot.js + win.navigate firing back-to-back within < 10 ms against /?boot=<nonce>

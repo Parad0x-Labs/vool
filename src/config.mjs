@@ -9,9 +9,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const REPO_ROOT = path.resolve(__dirname, '..');
-export const APP_NAME = 'VOOL Goblin v1.0';
+export const APP_NAME = 'VOOL Goblin v1.1';
 export const APP_CODENAME = 'GOBLIN';
-export const APP_VERSION = '1.0.9';
+export const APP_VERSION = '1.1.0';
 export const DEFAULT_PORT = 41866;
 export const OWNER_ID = 'owner_local';
 
@@ -209,52 +209,24 @@ export function resolveRuntimeConfig(overrides = {}) {
   const ollamaUrl = String(
     overrides.ollamaUrl || effectiveEnv?.GOBLIN_OLLAMA_URL || 'http://127.0.0.1:11434',
   ).replace(/\/+$/, '');
-  const openRouterBaseUrl = String(
-    overrides.openRouterBaseUrl || effectiveEnv?.GOBLIN_OPENROUTER_URL || 'https://openrouter.ai/api/v1',
-  ).replace(/\/+$/, '');
-  const localOpenAiBaseUrl = String(
-    overrides.localOpenAiBaseUrl || effectiveEnv?.GOBLIN_LOCAL_OPENAI_URL || 'http://127.0.0.1:1234/v1',
-  ).replace(/\/+$/, '');
-  const llamaCppBaseUrl = String(
-    overrides.llamaCppBaseUrl || effectiveEnv?.GOBLIN_LLAMACPP_URL || 'http://127.0.0.1:8080/v1',
-  ).replace(/\/+$/, '');
-  const updateManifestUrl = String(
-    overrides.updateManifestUrl ||
-      effectiveEnv?.GOBLIN_UPDATE_MANIFEST_URL ||
-      'https://vool.dev/releases/goblin-desktop-latest.json',
-  ).trim();
-  const updatePublicKeyPem =
-    overrides.updatePublicKeyPem || effectiveEnv?.GOBLIN_UPDATE_PUBLIC_KEY_PEM || null;
-
+  const openRouterBaseUrl = String(overrides.openRouterBaseUrl || effectiveEnv?.GOBLIN_OPENROUTER_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+  const voolCloudBaseUrl = String(overrides.voolCloudBaseUrl || effectiveEnv?.GOBLIN_VOOL_CLOUD_URL || 'https://cloud.vool.dev/v1').replace(/\/+$/, '');
+  const voolCloudWebUrl = String(overrides.voolCloudWebUrl || effectiveEnv?.GOBLIN_VOOL_SPARK_WEB_URL || 'https://vool.dev/spark').replace(/\/+$/, '');
+  const localOpenAiBaseUrl = String(overrides.localOpenAiBaseUrl || effectiveEnv?.GOBLIN_LOCAL_OPENAI_URL || 'http://127.0.0.1:1234/v1').replace(/\/+$/, '');
+  const llamaCppBaseUrl = String(overrides.llamaCppBaseUrl || effectiveEnv?.GOBLIN_LLAMACPP_URL || 'http://127.0.0.1:8080/v1').replace(/\/+$/, '');
+  const updateManifestUrl = String(overrides.updateManifestUrl || effectiveEnv?.GOBLIN_UPDATE_MANIFEST_URL || 'https://vool.dev/releases/goblin-desktop-latest.json').trim();
+  const updatePublicKeyPem = overrides.updatePublicKeyPem || effectiveEnv?.GOBLIN_UPDATE_PUBLIC_KEY_PEM || null;
   const profileLocationMode = explicitProfile ? 'custom_override' : defaultPaths.mode;
   const workspaceLocationMode = explicitWorkspace ? 'custom_override' : defaultPaths.mode;
-  const dataLocationMode =
-    explicitProfile || explicitWorkspace ? 'custom_override' : defaultPaths.mode;
+  const dataLocationMode = explicitProfile || explicitWorkspace ? 'custom_override' : defaultPaths.mode;
 
   return {
-    appName: APP_NAME,
-    codename: APP_CODENAME,
-    version: APP_VERSION,
-    ownerId: OWNER_ID,
-    repoRoot: effectiveRepoRoot,
-    dataLocationMode,
-    profileLocationMode,
-    workspaceLocationMode,
-    profileDir,
-    dbPath,
-    vaultDir,
-    attachmentsDir,
-    workspaceBase,
-    host,
-    port,
-    ollamaUrl,
-    openRouterBaseUrl,
-    openRouterBaseUrlOverride: Boolean(overrides.openRouterBaseUrl),
-    localOpenAiBaseUrl,
-    localOpenAiBaseUrlOverride: Boolean(overrides.localOpenAiBaseUrl || effectiveEnv?.GOBLIN_LOCAL_OPENAI_URL),
-    llamaCppBaseUrl,
-    updateManifestUrl,
-    updatePublicKeyPem,
+    appName: APP_NAME, codename: APP_CODENAME, version: APP_VERSION, ownerId: OWNER_ID, repoRoot: effectiveRepoRoot,
+    dataLocationMode, profileLocationMode, workspaceLocationMode, profileDir, dbPath, vaultDir, attachmentsDir,
+    workspaceBase, host, port, ollamaUrl, openRouterBaseUrl, openRouterBaseUrlOverride: Boolean(overrides.openRouterBaseUrl),
+    voolCloudBaseUrl, voolCloudBaseUrlOverride: Boolean(overrides.voolCloudBaseUrl || effectiveEnv?.GOBLIN_VOOL_CLOUD_URL), voolCloudWebUrl,
+    localOpenAiBaseUrl, localOpenAiBaseUrlOverride: Boolean(overrides.localOpenAiBaseUrl || effectiveEnv?.GOBLIN_LOCAL_OPENAI_URL),
+    llamaCppBaseUrl, updateManifestUrl, updatePublicKeyPem,
   };
 }
 
@@ -270,13 +242,29 @@ export function resolveLauncherStatePaths(config, { platform = process.platform 
   };
 }
 
-export function ensureProfileDir(config) {
+export function ensureProfileDir(config, { platform = process.platform, execAcl = execFileSync } = {}) {
   fs.mkdirSync(config.profileDir, { recursive: true, mode: 0o700 });
+  if (platform === 'win32') {
+    const marker = path.join(config.profileDir, '.ntfs-acl-v1');
+    const winUser = String(process.env.USERNAME || '').trim();
+    if (!fs.existsSync(marker) && winUser && !/[\r\n\0":]/.test(winUser)) {
+      try {
+        execAcl(
+          'icacls.exe',
+          [config.profileDir, '/inheritance:r', '/grant:r', `${winUser}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F'],
+          { stdio: 'ignore', timeout: 2500, windowsHide: true },
+        );
+        fs.writeFileSync(marker, '1\n', { mode: 0o600 });
+      } catch {
+        // non-fatal on restricted filesystems
+      }
+    }
+  }
 }
 
 function runGit(args, cwd = REPO_ROOT) {
   try {
-    return execFileSync('git', args, {
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -345,12 +333,14 @@ export function computeBuildProvenance(repoRoot = REPO_ROOT) {
   let sourceFingerprint = null;
   try {
     const trackedRaw = hasDotGit ? runGit(['ls-files'], repoRoot) : null;
+    const untrackedRaw = hasDotGit ? runGit(['ls-files', '--others', '--exclude-standard'], repoRoot) : null;
     if (trackedRaw !== null) {
-      const files = trackedRaw
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .sort();
+      const files = [
+        ...new Set([
+          ...trackedRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+          ...(untrackedRaw ? untrackedRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : []),
+        ]),
+      ].sort();
       const manifestHasher = crypto.createHash('sha256');
       for (const rel of files) {
         const abs = path.join(repoRoot, rel);
@@ -374,6 +364,12 @@ export function computeBuildProvenance(repoRoot = REPO_ROOT) {
       const liveRuntimeSha = computeDirectoryRuntimeFingerprint(repoRoot);
       const expectedRuntimeSha = embedded.runtime_manifest_sha256 || null;
       const modified = Boolean(expectedRuntimeSha && liveRuntimeSha && expectedRuntimeSha !== liveRuntimeSha);
+      const embeddedDirty = Boolean(embedded.git_dirty);
+      const embeddedDirtyCount = Number.isInteger(embedded.dirty_file_count)
+        ? embedded.dirty_file_count
+        : embeddedDirty
+          ? 1
+          : 0;
       return {
         app_name: APP_NAME,
         codename: APP_CODENAME,
@@ -384,8 +380,8 @@ export function computeBuildProvenance(repoRoot = REPO_ROOT) {
         git_branch: embedded.git_branch || 'release',
         git_commit: embedded.git_commit || null,
         git_tag: embedded.git_tag || null,
-        git_dirty: modified,
-        dirty_file_count: modified ? 1 : 0,
+        git_dirty: Boolean(embeddedDirty || modified),
+        dirty_file_count: modified ? Math.max(1, embeddedDirtyCount) : embeddedDirtyCount,
         source_manifest_sha256: embedded.source_manifest_sha256 || liveRuntimeSha,
         runtime_manifest_sha256: liveRuntimeSha,
         node_version: process.version,

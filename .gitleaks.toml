@@ -4,8 +4,13 @@ title = "VOOL Gitleaks Configuration"
 useDefault = true
 
 [allowlist]
-description = "Synthetic mock test keys and Ed25519 test fixtures in deterministic test suites"
+description = "Synthetic mock test keys, Ed25519 test fixtures, public Solana USDC SPL mint, and localStorage UI preference key"
 paths = [
   '''^tests/.*''',
   '''^scripts/foundation_018/windows_kas049_verify\.mjs$''',
+]
+regexTarget = "line"
+regexes = [
+  '''spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v''',
+  '''vool_goblin_dismissed_qwen25_nudge_v1''',
 ]

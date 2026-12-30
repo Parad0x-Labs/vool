@@ -68,10 +68,39 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
     );
 
     // 2. Local Git init + commit inside workspace succeeds ONLY after exact approval
+    const expectedShellDecision = hasSandboxExec() ? 'allow_once' : 'allow_unconfined_once';
+    fs.writeFileSync(path.join(ws, 'readme.md'), 'hello\n', 'utf8');
+    const gitInitInspected = inspectShellCommand({
+      command: 'git init -q',
+      workspaceRoot: ws,
+    });
+    const { plan: gitInitPlan } = authority.createOperationPlan({
+      ownerId: 'owner_local',
+      chatId: chat.id,
+      turnId: turn.id,
+      callId: 'tcall_git_init',
+      workspaceRoot: ws,
+      action: 'shell_run',
+      operands: [{ role: 'cwd', relative_path: '.', canonical_path: ws }],
+      expectedPreimage: { cwd_canonical: ws },
+      proposedContentSha256: 'abc0',
+      proposedPayload: gitInitInspected,
+      previewSummary: 'Run standalone git init',
+      requiresExplicitApproval: true,
+    });
+    const gitInitRes = await authority.resolveAndExecutePlanAsync({
+      ownerId: 'owner_local',
+      chatId: chat.id,
+      planId: gitInitPlan.id,
+      decision: expectedShellDecision,
+      secretStore,
+    });
+    assert.equal(gitInitRes.result.ok, true);
+
     const gitCmd =
       process.platform === 'win32'
-        ? 'git init -q; git config user.name Test; git config user.email test@local; Set-Content -Path readme.md -Value "hello"; git add readme.md; git commit -q -m "init"; git status --short; git log -1 --oneline'
-        : 'git init -q && git config user.name Test && git config user.email test@local && echo "hello" > readme.md && git add readme.md && git commit -q -m "init" && git status --short && git log -1 --oneline';
+        ? 'git config user.name Test; git config user.email test@local; git add readme.md; git commit -q -m "init"; git status --short; git log -1 --oneline'
+        : 'git config user.name Test && git config user.email test@local && git add readme.md && git commit -q -m "init" && git status --short && git log -1 --oneline';
     const gitInspected = inspectShellCommand({
       command: gitCmd,
       workspaceRoot: ws,
@@ -93,7 +122,6 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
       previewSummary: 'Run local git',
       requiresExplicitApproval: true,
     });
-    const expectedShellDecision = hasSandboxExec() ? 'allow_once' : 'allow_unconfined_once';
     assert.equal(autoAllowedByGrant, false, 'shell_run must NEVER be auto-approved by workspace file grant');
     assert.deepEqual(gitPlan.supported_choices, [expectedShellDecision, 'deny']);
 

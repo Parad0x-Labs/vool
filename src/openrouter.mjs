@@ -1,120 +1,39 @@
-import crypto from 'node:crypto';
 import { StreamingThinkScrubber } from './ollama.mjs';
 import { normalizeReportedUsage } from './budget.mjs';
+import { deriveStableChatSessionId } from './cloud/session_identity.mjs';
+import {
+  buildVoolCloudClientSignalsHeader,
+  classifyUpstreamHttpError,
+  parseVoolCloudTelemetryHeaders,
+} from './cloud/vool_cloud_protocol.mjs';
+import {
+  applyLocalOpenAiRequestCompat,
+  extractLocalOpenAiTimings,
+  maybeRecordLocalOpenAiFieldRejection,
+} from './local/local_openai_discovery.mjs';
 import { APP_VERSION, isLoopbackOpenAiUrl } from './config.mjs';
-
 const VOOL_SEMVER = String(APP_VERSION || '0.40.0').split('-')[0];
-const PROCESS_BOOT_SALT = crypto.randomBytes(16).toString('hex');
-
 export { isLoopbackOpenAiUrl };
-
-export function normalizeOpenRouterModelId(model = '') {
-  return String(model || '').trim().replace(/^~+/, '');
-}
-
-export function isNonChatOpenRouterModel(m) {
-  const id = String(m?.id || '').trim().toLowerCase();
-  if (!id) return true;
-  const outMods = Array.isArray(m?.architecture?.output_modalities)
-    ? m.architecture.output_modalities.map((x) => String(x || '').toLowerCase())
-    : [];
-  if (outMods.length > 0 && !outMods.includes('text')) return true;
-  const modality = String(m?.architecture?.modality || '').toLowerCase();
-  const rhs = modality.includes('->') ? modality.split('->')[1] : '';
-  if (rhs && !rhs.includes('text')) return true;
-  if (
-    /(?:^|\/)(?:lyria(?:[-_0-9.]|$)|whisper(?:[-_0-9.]|$)|tts(?:[-_0-9.]|$)|flux(?:[-_0-9.]|$)|stable-diffusion|dall-e|imagen(?:[-_0-9.]|$)|veo(?:[-_0-9.]|$)|sora(?:[-_0-9.]|$))/i.test(
-      id,
-    )
-  ) {
-    return true;
-  }
-  if (/(?:^|\/|[-_:])(?:embed|embedding|rerank|bge-|nomic-embed|mxbai-embed|snowflake-arctic-embed)/i.test(id)) {
-    return true;
-  }
-  return false;
-}
-
-function isVerifiedExplicitCacheEndpoint({ baseUrl = '', modelInfo = null } = {}) {
-  if (modelInfo?.supports_explicit_cache_control === true) {
-    return true;
-  }
-  const raw = String(baseUrl || '').trim();
-  if (!raw) return false;
-  try {
-    const u = new URL(raw);
-    if (u.protocol === 'https:' && (u.hostname === 'openrouter.ai' || u.hostname === 'api.openrouter.ai')) {
-      return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
-/**
- * Strictly capability-gated prompt caching strategy resolver for OpenRouter-compatible models.
- * - `cacheMode === 'off'`: VOOL emits zero explicit `cache_control` markers (`explicit_markers_off`).
- *   Note: application flags cannot disable external/provider-native implicit caching.
- * - Anthropic Claude models (`anthropic/claude-*`) on VERIFIED endpoints only (official openrouter.ai
- *   or `/models` explicitly advertising `cache_control` / cache pricing): supports explicit
- *   `cache_control: { type: 'ephemeral' }` ONLY on the validated public/app-owned static system prefix.
- * - Custom/unverified OpenRouter-compatible endpoints: zero `cache_control` markers (`custom_endpoint_unverified`).
- * - Implicit-prefix-caching providers (OpenAI, Gemini, DeepSeek, Qwen): benefit from canonical prefix
- *   ordering with zero non-standard flags (`implicit_prefix_stable_order`).
- * - Unknown/custom models: zero `cache_control` flags (`none_unsupported`).
- */
-export function resolveOpenRouterCacheStrategy({
-  model = '',
-  cacheMode = 'auto',
-  baseUrl = '',
-  modelInfo = null,
-} = {}) {
-  if (String(cacheMode || 'auto').toLowerCase() === 'off') {
-    return {
-      mode: 'explicit_markers_off',
-      explicit_breakpoints: false,
-      supports_implicit_prefix_cache: false,
-    };
-  }
-  const m = normalizeOpenRouterModelId(model).toLowerCase();
-  if (/^anthropic\/claude-/.test(m)) {
-    return isVerifiedExplicitCacheEndpoint({ baseUrl, modelInfo })
-      ? { mode: 'anthropic_ephemeral_breakpoints', explicit_breakpoints: true, supports_implicit_prefix_cache: false }
-      : { mode: 'custom_endpoint_unverified', explicit_breakpoints: false, supports_implicit_prefix_cache: false };
-  }
-  if (/^google\/gemini/.test(m)) {
-    return isVerifiedExplicitCacheEndpoint({ baseUrl, modelInfo })
-      ? { mode: 'gemini_ephemeral_breakpoints', explicit_breakpoints: true, supports_implicit_prefix_cache: true }
-      : { mode: 'custom_endpoint_unverified', explicit_breakpoints: false, supports_implicit_prefix_cache: false };
-  }
-  if (/^tencent\/hy/.test(m)) {
-    return isVerifiedExplicitCacheEndpoint({ baseUrl, modelInfo })
-      ? { mode: 'tencent_ephemeral_breakpoints', explicit_breakpoints: true, supports_implicit_prefix_cache: false }
-      : { mode: 'custom_endpoint_unverified', explicit_breakpoints: false, supports_implicit_prefix_cache: false };
-  }
-  if (/^(?:openai|deepseek|qwen|z-ai|moonshotai|minimax|meta|meta-llama|typesafe|nvidia|x-ai|mistralai|cohere|amazon|liquid|stepfun-ai|bytedance|arcee-ai|perplexity|microsoft|ai21)\//.test(m)) {
-    return { mode: 'implicit_prefix_stable_order', explicit_breakpoints: false, supports_implicit_prefix_cache: true };
-  }
-  return {
-    mode: 'none_unsupported',
-    explicit_breakpoints: false,
-    supports_implicit_prefix_cache: false,
-  };
-}
-
-function numOrNull(v) {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-
-/**
- * OpenRouter-compatible OpenAI Chat Completions streaming provider.
- * Implements the exact same runtime interface as OllamaClient so local and
- * optional cloud models share ONE conversation/tool/permission stack.
- *
- * Zero silent cloud fallback: only invoked when the chat's explicit provider is
- * 'openrouter' and a valid key exists in SecretStore.
- */
+import {
+  VOOL_CLOUD_BUILTIN_MODELS,
+  VOOL_CLOUD_DEFAULT_MODELS,
+  isNonChatOpenRouterModel,
+  isVerifiedExplicitCacheEndpoint,
+  mapOpenRouterCatalogModels,
+  mkVoolCloudModel,
+  normalizeOpenRouterModelId,
+  resolveOpenRouterCacheStrategy,
+} from './cloud/openrouter_catalog.mjs';
+export {
+  VOOL_CLOUD_BUILTIN_MODELS,
+  VOOL_CLOUD_DEFAULT_MODELS,
+  isNonChatOpenRouterModel,
+  isVerifiedExplicitCacheEndpoint,
+  normalizeOpenRouterModelId,
+  resolveOpenRouterCacheStrategy,
+};
+const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** OpenRouter-compatible OpenAI Chat Completions streaming provider (shares conversation/tool/permission stack with OllamaClient). */
 let _cloudHttpsDispatcher;
 export function getCloudHttpsDispatcher(url) {
   if (!String(url || '').startsWith('https://')) return undefined;
@@ -127,22 +46,29 @@ export const DEFAULT_OPENROUTER_REFERER = 'https://vool.dev';
 export const DEFAULT_OPENROUTER_TITLE = 'VOOL';
 export const DEFAULT_OPENROUTER_CATEGORIES = 'personal-agent,programming-app';
 const MODELS_CACHE_TTL_MS = 15 * 60_000;
-
 export class OpenRouterClient {
   constructor({
-    baseUrl = 'https://openrouter.ai/api/v1',
+    baseUrl = '',
     secretStore,
+    db = null,
     providerId = 'openrouter',
     allowKeylessLoopback = false,
+    fetchImpl = null,
     appTitle = process.env.VOOL_OPENROUTER_TITLE || DEFAULT_OPENROUTER_TITLE,
     appReferer = process.env.VOOL_OPENROUTER_REFERER || DEFAULT_OPENROUTER_REFERER,
     appCategories = process.env.VOOL_OPENROUTER_CATEGORIES || DEFAULT_OPENROUTER_CATEGORIES,
     retryOptions = {},
   } = {}) {
     this.providerId = String(providerId || 'openrouter').toLowerCase();
+    this.db = db || null;
+    this.fetchImpl = fetchImpl || null;
     this.allowKeylessLoopback = Boolean(allowKeylessLoopback || this.providerId === 'local_openai');
     const defaultBase =
-      this.providerId === 'local_openai' ? 'http://127.0.0.1:1234/v1' : 'https://openrouter.ai/api/v1';
+      this.providerId === 'local_openai'
+        ? 'http://127.0.0.1:1234/v1'
+        : this.providerId === 'vool_cloud'
+          ? 'https://cloud.vool.dev/v1'
+          : 'https://openrouter.ai/api/v1';
     const cleanBase = String(baseUrl || defaultBase).replace(/\/+$/, '');
     if (this.providerId === 'local_openai' && !isLoopbackOpenAiUrl(cleanBase)) {
       throw new Error('local_openai base URL must be a local loopback address (127.0.0.1, localhost, or [::1]).');
@@ -162,7 +88,6 @@ export class OpenRouterClient {
       maxBackoffMs: Math.max(50, Number(retryOptions.maxBackoffMs ?? 15_000)),
     };
   }
-
   #parseRetryAfterMs(headerVal) {
     if (!headerVal) return null;
     const trimmed = String(headerVal).trim();
@@ -177,7 +102,6 @@ export class OpenRouterClient {
     }
     return null;
   }
-
   #abortableSleep(ms, signal) {
     if (ms <= 0) return Promise.resolve();
     if (signal?.aborted) {
@@ -200,7 +124,6 @@ export class OpenRouterClient {
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
-
   setBaseUrl(url) {
     const clean = String(url || '').trim().replace(/\/+$/, '');
     if (!clean) return;
@@ -213,12 +136,11 @@ export class OpenRouterClient {
       this.modelsCacheAt = 0;
     }
   }
-
   getApiKey() {
     if (this.providerId === 'local_openai') return null;
-    return this.secretStore ? this.secretStore.getSecret('openrouter_api_key') : null;
+    const keyName = this.providerId === 'vool_cloud' ? 'vool_cloud_token' : 'openrouter_api_key';
+    return this.secretStore ? this.secretStore.getSecret(keyName) : null;
   }
-
   isConfigured() {
     if (this.providerId === 'local_openai') {
       return isLoopbackOpenAiUrl(this.baseUrl);
@@ -228,7 +150,6 @@ export class OpenRouterClient {
     }
     return Boolean(this.getApiKey());
   }
-
   #headers(apiKey) {
     if (this.providerId === 'local_openai') {
       return {
@@ -249,19 +170,49 @@ export class OpenRouterClient {
       'X-Title': this.appTitle,
     };
   }
-
   getCachedModel(modelName) {
-    if (!modelName || !Array.isArray(this.modelsCache)) return null;
-    const exact = this.modelsCache.find((m) => m.name === modelName);
+    if (!modelName) return null;
+    const pool = Array.isArray(this.modelsCache)
+      ? this.modelsCache
+      : this.providerId === 'vool_cloud'
+        ? VOOL_CLOUD_BUILTIN_MODELS
+        : null;
+    if (!pool) return null;
+    const exact = pool.find((m) => m.name === modelName);
     if (exact) return exact;
     const clean = normalizeOpenRouterModelId(modelName);
-    return (
-      this.modelsCache.find((m) => normalizeOpenRouterModelId(m.name) === clean) ||
-      null
-    );
+    const found = pool.find((m) => normalizeOpenRouterModelId(m.name) === clean);
+    if (found) return found;
+    return this.providerId === 'vool_cloud' ? VOOL_CLOUD_BUILTIN_MODELS.find((m) => m.name === clean) || null : null;
   }
-
   async listModels({ refresh = false, allowStale = false, timeoutMs = null } = {}) {
+    if (this.providerId === 'vool_cloud') {
+      const token = this.getApiKey();
+      if (!token) return [...VOOL_CLOUD_DEFAULT_MODELS];
+      if (!refresh && this.modelsCache && Date.now() - this.modelsCacheAt <= MODELS_CACHE_TTL_MS) return this.modelsCache;
+      try {
+        const doFetch = this.fetchImpl || fetch;
+        const res = await doFetch(`${this.baseUrl}/models`, {
+          headers: this.#headers(token),
+          signal: AbortSignal.timeout(typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 6000),
+          dispatcher: getCloudHttpsDispatcher(this.baseUrl),
+        });
+        if (!res.ok) return [...VOOL_CLOUD_DEFAULT_MODELS];
+        const payload = await res.json().catch(() => ({}));
+        const raw = Array.isArray(payload?.data) ? payload.data : [];
+        const mapped = raw.map((m) => {
+          const id = String(m.id || '').trim();
+          const builtin = VOOL_CLOUD_BUILTIN_MODELS.find((b) => b.name === id);
+          return mkVoolCloudModel(id, String(m.name && m.name !== id ? m.name : builtin?.display_name || m.name || id));
+        }).filter((m) => m.name);
+        const visible = mapped.some((m) => m.name === 'vool/mind') ? mapped.filter((m) => m.name !== 'vool/auto') : mapped;
+        this.modelsCache = visible.length > 0 ? visible : [...VOOL_CLOUD_DEFAULT_MODELS];
+        this.modelsCacheAt = Date.now();
+        return this.modelsCache;
+      } catch {
+        return [...VOOL_CLOUD_DEFAULT_MODELS];
+      }
+    }
     const effectiveTimeoutMs =
       typeof timeoutMs === 'number' && timeoutMs > 0
         ? timeoutMs
@@ -289,9 +240,9 @@ export class OpenRouterClient {
         return this.modelsCache;
       }
     }
-
     const labelPrefix = this.providerId === 'local_openai' ? 'Local OpenAI' : 'OpenRouter';
-    const res = await fetch(`${this.baseUrl}/models`, {
+    const doFetch = this.fetchImpl || fetch;
+    const res = await doFetch(`${this.baseUrl}/models`, {
       headers: this.#headers(apiKey),
       signal: AbortSignal.timeout(effectiveTimeoutMs),
       dispatcher: getCloudHttpsDispatcher(this.baseUrl),
@@ -307,146 +258,21 @@ export class OpenRouterClient {
       : Array.isArray(payload?.models)
         ? payload.models
         : [];
-
-    const MAKER_DISPLAY = {
-      anthropic: 'Anthropic (Claude)',
-      openai: 'OpenAI',
-      google: 'Google (Gemini)',
-      qwen: 'Qwen',
-      deepseek: 'DeepSeek',
-      'meta-llama': 'Meta (Llama)',
-      mistralai: 'Mistral',
-      'x-ai': 'xAI (Grok)',
-      cohere: 'Cohere',
-      nvidia: 'NVIDIA',
-      perplexity: 'Perplexity',
-      microsoft: 'Microsoft',
-      moonshotai: 'Moonshot (Kimi)',
-      'z-ai': 'Z.ai (GLM)',
-      minimax: 'MiniMax',
-      amazon: 'Amazon',
-      nousresearch: 'Nous Research',
-      openrouter: 'OpenRouter',
-    };
-
-    const filteredRaw =
-      this.providerId === 'local_openai' ? rawList : rawList.filter((m) => !isNonChatOpenRouterModel(m));
-    const models = filteredRaw.slice(0, 1000).map((m) => {
-      const id = String(m.id || '');
-      const displayName = String(m.name || id);
-      const cleanIdForMaker = normalizeOpenRouterModelId(id);
-      const makerSlug = (cleanIdForMaker.includes('/') ? cleanIdForMaker.split('/')[0] : 'openrouter').toLowerCase();
-      const makerLabel =
-        MAKER_DISPLAY[makerSlug] ||
-        makerSlug
-          .split(/[-_]+/)
-          .filter(Boolean)
-          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-          .join(' ');
-      const promptPrice = m.pricing?.prompt !== undefined && m.pricing?.prompt !== null ? Number(m.pricing.prompt) : NaN;
-      const compPrice =
-        m.pricing?.completion !== undefined && m.pricing?.completion !== null ? Number(m.pricing.completion) : NaN;
-      const promptPer1M = Number.isFinite(promptPrice) && promptPrice >= 0 ? Number((promptPrice * 1e6).toFixed(4)) : null;
-      const compPer1M = Number.isFinite(compPrice) && compPrice >= 0 ? Number((compPrice * 1e6).toFixed(4)) : null;
-      const isZeroCost = Number.isFinite(promptPrice) && Number.isFinite(compPrice) && promptPrice === 0 && compPrice === 0;
-      const isStealthOrTrial = Boolean(
-        isZeroCost &&
-          !id.endsWith(':free') &&
-          (/(?:alpha|beta|stealth|trial|cloaked|preview|free)/i.test(id) ||
-            /(?:alpha|beta|stealth|trial|cloaked|free)/i.test(displayName) ||
-            makerSlug === 'openrouter'),
-      );
-      const isFree = Boolean(id.endsWith(':free') || isZeroCost || /\(free\)\s*$/i.test(displayName));
-      const ctx = typeof m.context_length === 'number' && m.context_length > 0 ? m.context_length : null;
-      const supportedParams = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
-      const modality = String(m.architecture?.modality || '').toLowerCase();
-      const inputMods = Array.isArray(m.architecture?.input_modalities) ? m.architecture.input_modalities : [];
-      const supportsTools = supportedParams.length === 0 ? true : supportedParams.includes('tools');
-      const supportsVision = inputMods.includes('image') || modality.includes('image');
-      const supportsThinking =
-        supportedParams.includes('reasoning') || supportedParams.includes('include_reasoning');
-      const supportsExplicitCacheControl = Boolean(
-        supportedParams.includes('cache_control') ||
-          (m.pricing &&
-            ((m.pricing.input_cache_read !== undefined && m.pricing.input_cache_read !== null) ||
-              (m.pricing.input_cache_write !== undefined && m.pricing.input_cache_write !== null))),
-      );
-
-      const caps = ['completion'];
-      if (supportsTools) caps.push('tools');
-      if (supportsVision) caps.push('vision');
-      if (supportsThinking) caps.push('thinking');
-
-      const isLocalOpenAi = this.providerId === 'local_openai';
-      const localRunner = !isLocalOpenAi
-        ? 'openrouter'
-        : this.baseUrl.includes(':1234')
-          ? 'lmstudio'
-          : this.baseUrl.includes(':8080')
-            ? 'llama.cpp'
-            : 'local_openai';
-      const isEmbedding = isLocalOpenAi
-        ? /(?:^|\/|[-_:])(?:embed|embedding|bge-|nomic-embed|mxbai-embed|snowflake-arctic-embed)/i.test(id)
-        : false;
-      const localCtxRaw = m.context_length ?? m.max_context_length ?? m.n_ctx ?? m.meta?.n_ctx_train ?? null;
-      const effectiveCtx =
-        typeof localCtxRaw === 'number' && localCtxRaw > 0 ? localCtxRaw : ctx;
-
-      return {
-        provider: isLocalOpenAi ? 'local_openai' : 'openrouter',
-        name: id,
-        display_name: displayName,
-        maker_slug: makerSlug,
-        maker: isLocalOpenAi
-          ? localRunner === 'lmstudio'
-            ? 'LM Studio (Local)'
-            : localRunner === 'llama.cpp'
-              ? 'llama.cpp (Local)'
-              : 'Local OpenAI'
-          : makerLabel,
-        is_free: isLocalOpenAi ? true : isFree,
-        is_stealth_or_trial: isLocalOpenAi ? false : isStealthOrTrial,
-        pricing_prompt_per_1m: isLocalOpenAi ? 0 : promptPer1M,
-        pricing_completion_per_1m: isLocalOpenAi ? 0 : compPer1M,
-        digest: null,
-        size_bytes: null,
-        details: {
-          format: isLocalOpenAi ? 'local_openai' : 'cloud_api',
-          family: makerSlug,
-          parameter_size: null,
-          quantization_level: null,
-          runner: localRunner,
-        },
-        capabilities: caps,
-        context_length: effectiveCtx,
-        context_length_verified: effectiveCtx !== null,
-        is_embedding: isEmbedding,
-        supports_tools: !isEmbedding && supportsTools,
-        supports_thinking: isLocalOpenAi
-          ? supportsThinking || /(?:qwen3|deepseek-r1|gpt-oss|qwq|r1)/i.test(id)
-          : supportsThinking,
-        supports_vision: supportsVision,
-        supports_explicit_cache_control: isLocalOpenAi ? false : supportsExplicitCacheControl,
-      };
-    });
-
+    const models = mapOpenRouterCatalogModels(rawList, { providerId: this.providerId, baseUrl: this.baseUrl });
     this.modelsCache = models;
     this.modelsCacheAt = Date.now();
     return models;
   }
-
   formatMessagesForTest(messages, opts = {}) {
     return this.#formatMessages(messages, opts);
   }
-
-  #formatMessages(messages, { strategy = null, systemPrefixSplit = null, cacheMode = 'auto' } = {}) {
+  #formatMessages(messages, { strategy = null, systemPrefixSplit = null, cacheMode = 'auto', zdrSessionIsolated = false } = {}) {
     const useExplicitBreakpoints = Boolean(strategy?.explicit_breakpoints), normCacheMode = String(cacheMode || 'auto').toLowerCase();
     const list = Array.isArray(messages) ? messages : [];
     let hasSafeBreakpoint1 = false, hasVolatileSystemTail = false, hasPersonalMemoryInTail = false;
     const bp2Prefix = list.length <= 2 ? list : list.slice(0, -1);
     const hasPrivateMemoryInPayload = bp2Prefix.some((m) => typeof m?.content === 'string' && /\[(?:Relevant (?:local profile notes|personal memory)|Opted-in due follow-up)/i.test(m.content));
     const hasAttachmentInPayload = bp2Prefix.some((m) => (Array.isArray(m?.images) && m.images.length > 0) || m?.name === 'attachment_read' || (typeof m?.content === 'string' && /\[(?:Chat|Turn) attachment(?::|\s+id=)/i.test(m.content)) || (Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url')));
-
     const out = [];
     for (let i = 0; i < list.length; i += 1) {
       const m = list[i];
@@ -503,12 +329,20 @@ export class OpenRouterClient {
         out.push({ role: m.role, content: typeof m.content === 'string' ? m.content : String(m.content ?? '') });
       }
     }
-    const allowAutoBp2 = !hasPersonalMemoryInTail && !hasPrivateMemoryInPayload && !hasAttachmentInPayload;
+    const allowAutoBp2 =
+      Boolean(zdrSessionIsolated) ||
+      (!hasPersonalMemoryInTail && !hasPrivateMemoryInPayload && !hasAttachmentInPayload);
+    const allowToolBp2 = Boolean(zdrSessionIsolated && strategy?.mode === 'anthropic_ephemeral_breakpoints');
+    const isParallelToolAt = (arr, i) =>
+      arr[i]?.role === 'tool' &&
+      (arr[i - 1]?.role === 'tool' ||
+        arr[i + 1]?.role === 'tool' ||
+        (Array.isArray(arr[i - 1]?.tool_calls) && arr[i - 1].tool_calls.length > 1));
     if (useExplicitBreakpoints && hasSafeBreakpoint1 && out.length >= 2 && (normCacheMode === 'conversation' || (normCacheMode === 'auto' && allowAutoBp2))) {
       const startIdx = out.length === 2 ? 1 : out.length - 2;
       for (let idx = startIdx; idx >= 1; idx -= 1) {
         const msg = out[idx];
-        if (msg.role === 'tool') continue;
+        if (msg.role === 'tool' && (!allowToolBp2 || isParallelToolAt(out, idx))) continue;
         if (typeof msg.content === 'string' && msg.content.trim().length > 0) { msg.content = [{ type: 'text', text: msg.content, cache_control: { type: 'ephemeral' } }]; break; }
         const tb = Array.isArray(msg.content) ? [...msg.content].reverse().find((p) => p?.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0) : null;
         if (tb) { tb.cache_control = { type: 'ephemeral' }; break; }
@@ -516,7 +350,6 @@ export class OpenRouterClient {
     }
     return out;
   }
-
   async streamChat({
     chatId = null,
     model,
@@ -534,10 +367,9 @@ export class OpenRouterClient {
     onDelta = () => {},
     onRetry = null,
   }) {
-    // Pin destination endpoint and credential per request so concurrent settings updates
-    // NEVER redirect an in-flight or 429-backed-off request/payload/key to another host.
     const isLocalOpenAi = this.providerId === 'local_openai';
-    const defaultStreamBase = isLocalOpenAi ? 'http://127.0.0.1:1234/v1' : 'https://openrouter.ai/api/v1';
+    const isVoolCloud = this.providerId === 'vool_cloud';
+    const defaultStreamBase = isLocalOpenAi ? 'http://127.0.0.1:1234/v1' : isVoolCloud ? 'https://cloud.vool.dev/v1' : 'https://openrouter.ai/api/v1';
     const pinnedBaseUrl = String(baseUrl || this.baseUrl || defaultStreamBase).trim().replace(/\/+$/, '');
     if (isLocalOpenAi && !isLoopbackOpenAiUrl(pinnedBaseUrl)) {
       throw new Error('local_openai base URL must be a local loopback address (127.0.0.1, localhost, or [::1]).');
@@ -545,19 +377,23 @@ export class OpenRouterClient {
     const pinnedApiKey = apiKey || this.getApiKey();
     const keylessOk = this.allowKeylessLoopback && isLoopbackOpenAiUrl(pinnedBaseUrl);
     if (!pinnedApiKey && !keylessOk) {
-      throw new Error('OpenRouter API key is not configured. Add it in Settings or switch to Local Ollama.');
+      const err = new Error(
+        isVoolCloud
+          ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch to Local Ollama.'
+          : 'OpenRouter API key is not configured. Add it in Settings or switch to Local Ollama.',
+      );
+      err.statusCode = 400;
+      err.errorCode = 'provider_not_configured';
+      throw err;
     }
-
     const effectiveModelInfo =
       modelInfo ||
       (pinnedBaseUrl === this.baseUrl ? this.getCachedModel(model) : null);
-
     const started = performance.now();
     let ttftMs = null;
     const markFirstToken = () => {
       if (ttftMs === null) ttftMs = Math.round(performance.now() - started);
     };
-
     let currentMessages = messages;
     let currentTools = tools;
     let currentCacheMode = isLocalOpenAi ? 'off' : cacheMode;
@@ -569,21 +405,31 @@ export class OpenRouterClient {
       baseUrl: pinnedBaseUrl,
       modelInfo: effectiveModelInfo,
     });
-
     let reasoningOverrideMode = think === false ? 'none' : null;
     let maxTokensOverride = null;
     let creditClampUsed = false;
     const buildRequestBody = (msgs, tlist, strategy, sysSplit, cMode = currentCacheMode) => {
+      const attachSession =
+        !isLocalOpenAi &&
+        String(cMode || 'auto').toLowerCase() !== 'off' &&
+        chatId &&
+        isVerifiedExplicitCacheEndpoint({ baseUrl: pinnedBaseUrl, modelInfo: effectiveModelInfo });
+      const sessionId = attachSession ? deriveStableChatSessionId({ db: this.db, chatId }) : null;
+      const zdrSessionIsolated = Boolean(
+        sessionId &&
+          (isVoolCloud ||
+            options?.zdrSessionIsolated ||
+            /^https:\/\/cloud\.vool\.dev(?:\/|$)/i.test(pinnedBaseUrl)),
+      );
       const b = {
         model,
-        messages: this.#formatMessages(msgs, { strategy, systemPrefixSplit: sysSplit, cacheMode: cMode }),
+        messages: this.#formatMessages(msgs, { strategy, systemPrefixSplit: sysSplit, cacheMode: cMode, zdrSessionIsolated }),
         stream: true,
         ...(includeStreamOptions ? { stream_options: { include_usage: true } } : {}),
+        ...(sessionId ? { session_id: sessionId } : {}),
       };
-      if (!isLocalOpenAi && String(cMode || 'auto').toLowerCase() !== 'off' && chatId && isVerifiedExplicitCacheEndpoint({ baseUrl: pinnedBaseUrl, modelInfo: effectiveModelInfo })) {
-        b.session_id = crypto.createHash('sha256').update(`${PROCESS_BOOT_SALT}:${chatId}`).digest('hex').slice(0, 24);
-      }
-      if (typeof options.temperature === 'number') b.temperature = options.temperature;
+      const omitDefaultTempForVoolMind = isVoolCloud && options.temperature === 0.7;
+      if (typeof options.temperature === 'number' && !omitDefaultTempForVoolMind) b.temperature = options.temperature;
       if (typeof maxTokensOverride === 'number' && maxTokensOverride > 0) b.max_tokens = maxTokensOverride;
       else if (typeof options.num_predict === 'number' && options.num_predict > 0) b.max_tokens = options.num_predict;
       if (reasoningOverrideMode === 'none') {
@@ -595,9 +441,11 @@ export class OpenRouterClient {
         b.tools = tlist;
         b.tool_choice = 'auto';
       }
+      if (isLocalOpenAi) {
+        applyLocalOpenAiRequestCompat(b, { baseUrl: pinnedBaseUrl, think });
+      }
       return b;
     };
-
     const formatOpenRouterError = (status, errBody) => {
       const raw = String(errBody || '').trim();
       let friendly = '';
@@ -614,56 +462,35 @@ export class OpenRouterClient {
           friendly = remedy ? `${baseMsg} ${remedy}` : baseMsg;
         }
       } catch {
-        // non-JSON error body
       }
-      const labelPrefix = isLocalOpenAi ? 'Local OpenAI' : 'OpenRouter';
+      const labelPrefix = isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter';
       const text = (friendly || raw || 'Request failed').slice(0, 320);
       const formatted = `${labelPrefix} HTTP ${status}: ${text}`;
       return this.secretStore ? this.secretStore.redactText(formatted) : formatted;
     };
-
     let reportedModel = null;
-    const abortedReturn = (retriesDone = 0, retryReason = null) => ({
-      reportedModel,
-      contentText: '',
-      thinkingText: '',
-      toolCalls: [],
-      doneReason: 'cancelled',
-      cacheStrategy: activeStrategy.mode,
-      usage: {
-        prompt_eval_count: null,
-        prompt_eval_cached_count: null,
-        prompt_eval_uncached_count: null,
-        cache_write_tokens: null,
-        provider_cost_usd: null,
-        eval_count: null,
-        usage_anomaly: null,
-        load_duration_ns: null,
-        prompt_eval_duration_ns: null,
-        eval_duration_ns: null,
-        total_duration_ns: null,
-      },
-      ttftMs: null,
-      wallMs: Math.round(performance.now() - started),
-      completedCleanly: false,
-      aborted: true,
-      retryCount: retriesDone,
-      lastRetryReason: retryReason,
+    const emptyUsage = () => ({
+      prompt_eval_count: null, prompt_eval_cached_count: null, prompt_eval_uncached_count: null,
+      cache_write_tokens: null, provider_cost_usd: null, eval_count: null, usage_anomaly: null,
+      load_duration_ns: null, prompt_eval_duration_ns: null, eval_duration_ns: null, total_duration_ns: null,
     });
-
+    const abortedReturn = (retriesDone = 0, retryReason = null) => ({
+      reportedModel, contentText: '', thinkingText: '', toolCalls: [], doneReason: 'cancelled',
+      cacheStrategy: activeStrategy.mode, usage: emptyUsage(), ttftMs: null,
+      wallMs: Math.round(performance.now() - started), completedCleanly: false, aborted: true,
+      retryCount: retriesDone, lastRetryReason: retryReason,
+    });
     let maxRetries = this.retryOptions.maxRetries;
     let retryCount = 0;
     let lastRetryReason = null;
     let res = null;
     let reasoningFallbacksUsed = 0;
     let transientStreamRetries = 0;
-
     while (true) {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (signal?.aborted) {
         return abortedReturn(retryCount, lastRetryReason);
       }
-      // Revalidate live cloud consent / API key / payload / cacheMode BEFORE every transmission and retransmission!
       if (typeof beforeAttempt === 'function') {
         const refreshed = await beforeAttempt({
           attempt,
@@ -678,22 +505,19 @@ export class OpenRouterClient {
         if (refreshed?.tools !== undefined) currentTools = refreshed.tools;
         if (refreshed?.cacheMode !== undefined) currentCacheMode = refreshed.cacheMode;
         if (refreshed?.systemPrefixSplit !== undefined) currentSystemPrefixSplit = refreshed.systemPrefixSplit;
-      } else if (attempt > 0 && !this.isConfigured()) {
-        const err = new Error('OpenRouter API key was removed before retry.');
+      } else if (attempt > 0 && (pinnedApiKey ? !this.getApiKey() : !this.isConfigured())) {
+        const err = new Error(isVoolCloud ? 'VOOL Spark token was removed before retry.' : 'OpenRouter API key was removed before retry.');
         err.statusCode = 400;
         err.errorCode = 'provider_not_configured';
         err.retryCount = retryCount;
         throw err;
       }
-
       activeStrategy = resolveOpenRouterCacheStrategy({
         model,
         cacheMode: currentCacheMode,
         baseUrl: pinnedBaseUrl,
         modelInfo: effectiveModelInfo,
       });
-      // P0-2: Reflect honest strategy when explicit breakpoints are intentionally suppressed
-      // (e.g. active extensions present in body.tools or custom system_prompt -> empty staticPrefix).
       const hasSafeStaticPrefix =
         typeof currentSystemPrefixSplit?.staticPrefix === 'string' &&
         currentSystemPrefixSplit.staticPrefix.length > 0;
@@ -705,33 +529,83 @@ export class OpenRouterClient {
         };
       }
       const body = buildRequestBody(currentMessages, currentTools, activeStrategy, currentSystemPrefixSplit, currentCacheMode);
-
+      const clientSignalHdrs = buildVoolCloudClientSignalsHeader({
+        isVoolCloud,
+        clientResumed: Boolean(options?.clientResumed),
+        hybridRescue: Boolean(options?.hybridRescue),
+      });
+      const resumeLane =
+        typeof options?.resumeLane === 'string' && /^(?:fast|mid|frontier)$/.test(options.resumeLane)
+          ? options.resumeLane
+          : null;
+      if (isVoolCloud && resumeLane) {
+        let sigObj = {};
+        try {
+          if (clientSignalHdrs['X-VOOL-Client-Signals']) sigObj = JSON.parse(clientSignalHdrs['X-VOOL-Client-Signals']);
+        } catch {}
+        sigObj.resume_lane = resumeLane;
+        clientSignalHdrs['X-VOOL-Client-Signals'] = JSON.stringify(sigObj);
+      }
+      const preTtftIdleMs = Math.max(25, Number(options?.preTtftIdleTimeoutMs ?? this.retryOptions?.preTtftIdleTimeoutMs ?? 180_000));
+      const postTtftIdleMs = Math.max(25, Number(options?.postTtftIdleTimeoutMs ?? this.retryOptions?.postTtftIdleTimeoutMs ?? 90_000));
+      const preFetchAbort = new AbortController();
+      let preFetchTimedOut = false;
+      const onPreOuterAbort = () => preFetchAbort.abort();
+      signal?.addEventListener('abort', onPreOuterAbort, { once: true });
+      const preFetchTimer = setTimeout(() => {
+        preFetchTimedOut = true;
+        preFetchAbort.abort();
+      }, preTtftIdleMs);
+      preFetchTimer.unref?.();
       try {
-        res = await fetch(`${pinnedBaseUrl}/chat/completions`, {
+        const liveApiKey = apiKey || (isVoolCloud ? this.getApiKey() || pinnedApiKey : pinnedApiKey);
+        const doFetch = this.fetchImpl || fetch;
+        res = await doFetch(`${pinnedBaseUrl}/chat/completions`, {
           method: 'POST',
-          headers: this.#headers(pinnedApiKey),
+          headers: { ...this.#headers(liveApiKey), ...clientSignalHdrs },
           body: JSON.stringify(body),
-          signal,
+          signal: preFetchAbort.signal,
           dispatcher: getCloudHttpsDispatcher(pinnedBaseUrl),
         });
       } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) {
+        if (signal?.aborted) {
           return abortedReturn(retryCount, lastRetryReason);
         }
-        const connMsg = `${isLocalOpenAi ? 'Local OpenAI' : 'OpenRouter'} connection failed: ${err?.message || 'network error'}`;
+        if (preFetchTimedOut) {
+          const idleErr = new Error(
+            `${isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter'} stream idle timeout: no initial response within ${Math.round(preTtftIdleMs / 1000)}s.`,
+          );
+          idleErr.statusCode = 504;
+          idleErr.errorCode = 'stream_idle_timeout';
+          idleErr.retryCount = retryCount;
+          throw idleErr;
+        }
+        if (err?.name === 'AbortError') {
+          return abortedReturn(retryCount, lastRetryReason);
+        }
+        const connMsg = `${isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter'} connection failed: ${err?.message || 'network error'}`;
         throw new Error(this.secretStore ? this.secretStore.redactText(connMsg) : connMsg);
+      } finally {
+        clearTimeout(preFetchTimer);
+        signal?.removeEventListener('abort', onPreOuterAbort);
       }
-
       if (res.status === 429 && attempt < maxRetries) {
-        await res.text().catch(() => '');
+        const err429Text = await res.text().catch(() => '');
+        const cls429 = classifyUpstreamHttpError(429, err429Text);
+        if (cls429.skip429Retry) {
+          const err = new Error(formatOpenRouterError(429, err429Text));
+          err.statusCode = 429;
+          err.errorCode = cls429.errorCode;
+          err.retryCount = retryCount;
+          throw err;
+        }
         const rawRetryAfterMs = this.#parseRetryAfterMs(res.headers?.get?.('retry-after'));
-        // NEVER clamp a server-requested longer Retry-After down and retry early!
-        // Respect Retry-After within the bounded wait budget, or terminate honestly.
         if (rawRetryAfterMs !== null && rawRetryAfterMs > this.retryOptions.maxBackoffMs) {
           const waitSec = Math.ceil(rawRetryAfterMs / 1000);
           const capSec = Math.ceil(this.retryOptions.maxBackoffMs / 1000);
+          const provLabel = isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter';
           const err = new Error(
-            `OpenRouter HTTP 429: server requested Retry-After ${waitSec}s, which exceeds the bounded retry window (${capSec}s). Stopped honestly without retrying early.`,
+            `${provLabel} HTTP 429: server requested Retry-After ${waitSec}s, which exceeds the bounded retry window (${capSec}s). Stopped honestly without retrying early.`,
           );
           err.statusCode = 429;
           err.errorCode = 'rate_limited';
@@ -739,31 +613,22 @@ export class OpenRouterClient {
           err.retryCount = retryCount;
           throw err;
         }
-        const expMs = Math.min(
-          this.retryOptions.maxBackoffMs,
-          Math.round(this.retryOptions.baseBackoffMs * Math.pow(2, attempt)),
-        );
+        const expMs = Math.min(this.retryOptions.maxBackoffMs, Math.round(this.retryOptions.baseBackoffMs * Math.pow(2, attempt)));
         const waitMs = rawRetryAfterMs !== null ? rawRetryAfterMs : expMs;
         retryCount += 1;
         lastRetryReason = `rate_limit_429_attempt_${retryCount}`;
-        try {
-          onRetry?.({ attempt: retryCount, status: 429, waitMs, retryAfterMs: rawRetryAfterMs });
-        } catch {
-          // ignore
-        }
+        try { onRetry?.({ attempt: retryCount, status: 429, waitMs, retryAfterMs: rawRetryAfterMs }); } catch {}
         try {
           await this.#abortableSleep(waitMs, signal);
         } catch (sleepErr) {
-          if (sleepErr?.name === 'AbortError' || signal?.aborted) {
-            return abortedReturn(retryCount, lastRetryReason);
-          }
+          if (sleepErr?.name === 'AbortError' || signal?.aborted) return abortedReturn(retryCount, lastRetryReason);
           throw sleepErr;
         }
         continue;
       }
-
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
+        const clsErr = classifyUpstreamHttpError(res.status, errBody);
         if (
           isLocalOpenAi &&
           res.status === 400 &&
@@ -774,8 +639,10 @@ export class OpenRouterClient {
           attempt -= 1;
           continue;
         }
-        // Deterministic protocol fallback for endpoints where reasoning cannot be disabled
-        // (e.g. OpenRouter HTTP 400: "Reasoning is mandatory for this endpoint and cannot be disabled.")
+        if (isLocalOpenAi && maybeRecordLocalOpenAiFieldRejection(pinnedBaseUrl, res.status, errBody)) {
+          attempt -= 1;
+          continue;
+        }
         if (
           res.status === 400 &&
           reasoningOverrideMode &&
@@ -800,55 +667,86 @@ export class OpenRouterClient {
           }
           const baseErr = formatOpenRouterError(402, errBody);
           const err = new Error(
-            `${baseErr} — Top up at openrouter.ai/credits or switch the top provider dropdown to Local Ollama ($0) to continue right away.`,
+            isVoolCloud
+              ? `${baseErr} — Open Get VOOL Spark to top up or switch to Local Ollama ($0) / BYOK in 1 click.`
+              : `${baseErr} — Top up at openrouter.ai/credits or switch the top provider dropdown to Local Ollama ($0) to continue right away.`,
           );
           err.statusCode = 402;
-          err.errorCode = 'insufficient_credits';
+          err.errorCode = clsErr.errorCode || 'insufficient_credits';
           err.retryCount = retryCount;
           throw err;
         }
         const err = new Error(formatOpenRouterError(res.status, errBody));
         err.statusCode = res.status;
         if (res.status === 429) {
-          err.errorCode = 'rate_limited';
+          err.errorCode = clsErr.errorCode || 'rate_limited';
           const rawRetryAfterMs = this.#parseRetryAfterMs(res.headers?.get?.('retry-after'));
           if (rawRetryAfterMs !== null) err.retryAfterMs = rawRetryAfterMs;
+        } else if (clsErr.errorCode !== 'provider_error') {
+          err.errorCode = clsErr.errorCode;
         }
         err.retryCount = retryCount;
         throw err;
       }
       break;
     }
-
+    const voolTelemetry = isVoolCloud ? parseVoolCloudTelemetryHeaders(res?.headers) : null;
     const scrubber = new StreamingThinkScrubber();
+    const scrubberHasNativeTrim = 'trimNextLeadingNewline' in scrubber;
+    let pendingPostThinkNewlineTrim = false;
     let contentText = '';
     let thinkingText = '';
     let doneReason = null;
     let sawDone = false;
     let aborted = false;
+    let idleTimedOut = false;
+    let gotFirstSemanticDelta = false;
     let streamErrorMessage = null;
     let streamErrorCode = null;
+    let streamErrorSubcode = null;
     let promptTokens = null;
     let cachedPromptTokens = null;
     let cacheWriteTokens = null;
     let providerCostUsd = null;
     let completionTokens = null;
     const toolAcc = new Map(); // index -> { id, name, argsStr }
-
+    const preTtftIdleMs = Math.max(25, Number(options?.preTtftIdleTimeoutMs ?? this.retryOptions?.preTtftIdleTimeoutMs ?? 180_000));
+    const postTtftIdleMs = Math.max(25, Number(options?.postTtftIdleTimeoutMs ?? this.retryOptions?.postTtftIdleTimeoutMs ?? 90_000));
     const reader = res.body.getReader();
+    let idleTimer = null;
+    const armIdleWatchdog = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      const limitMs = gotFirstSemanticDelta ? postTtftIdleMs : preTtftIdleMs;
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true;
+        reader.cancel().catch(() => {});
+      }, limitMs);
+      idleTimer.unref?.();
+    };
+    const markSemanticProgress = () => {
+      gotFirstSemanticDelta = true;
+      armIdleWatchdog();
+    };
+    const onBodyOuterAbort = () => {
+      aborted = true;
+      reader.cancel().catch(() => {});
+    };
+    signal?.addEventListener('abort', onBodyOuterAbort, { once: true });
+    armIdleWatchdog();
     const decoder = new TextDecoder();
     let buffer = '';
-
     const handleJson = (obj) => {
-      if (obj.error && typeof obj.error === 'object') {
-        streamErrorCode = numOrNull(obj.error.code);
-        streamErrorMessage = formatOpenRouterError(streamErrorCode || 502, JSON.stringify({ error: obj.error }));
+      if (obj.error) {
+        const errObj = typeof obj.error === 'object' ? obj.error : { message: String(obj.error) };
+        streamErrorCode = numOrNull(errObj.code);
+        streamErrorMessage = formatOpenRouterError(streamErrorCode || 502, JSON.stringify({ error: errObj }));
       }
       if (obj.model && !reportedModel) {
         reportedModel = obj.model;
         onDelta({ type: 'model', model: reportedModel });
       }
       if (obj.usage && typeof obj.usage === 'object') {
+        markSemanticProgress();
         const u = obj.usage;
         if (numOrNull(u.prompt_tokens) !== null) promptTokens = u.prompt_tokens;
         if (numOrNull(u.completion_tokens) !== null) completionTokens = u.completion_tokens;
@@ -862,38 +760,77 @@ export class OpenRouterClient {
           numOrNull(u.prompt_tokens_details?.cache_write_tokens);
         if (reportedWrite !== null) cacheWriteTokens = reportedWrite;
         if (numOrNull(u.cost) !== null) providerCostUsd = u.cost;
+      } else if (isLocalOpenAi && obj.timings) {
+        const lt = extractLocalOpenAiTimings(obj);
+        if (lt) {
+          markSemanticProgress();
+          if (lt.promptTokens !== null) promptTokens = lt.promptTokens;
+          if (lt.cachedTokens !== null) cachedPromptTokens = lt.cachedTokens;
+          if (lt.completionTokens !== null) completionTokens = lt.completionTokens;
+        }
       }
       const choice = Array.isArray(obj.choices) ? obj.choices[0] : null;
       if (!choice) return;
-      if (choice.finish_reason) doneReason = choice.finish_reason;
+      if (choice.finish_reason) {
+        doneReason = choice.finish_reason;
+        markSemanticProgress();
+      }
       const delta = choice.delta || {};
-
       const reasoningDelta = delta.reasoning || delta.reasoning_content || '';
       if (typeof reasoningDelta === 'string' && reasoningDelta.length > 0) {
         markFirstToken();
+        markSemanticProgress();
         thinkingText += reasoningDelta;
         onDelta({ type: 'thinking', text: reasoningDelta });
       }
-
       if (typeof delta.content === 'string' && delta.content.length > 0) {
-        const { visible, thinking } = scrubber.feed(delta.content);
+        const wasInBlock = Boolean(scrubber.inBlock);
+        const combinedTail = `${scrubber.buf || ''}${delta.content}`;
+        let { visible, thinking } = scrubber.feed(delta.content);
+        if (!scrubberHasNativeTrim) {
+          if (pendingPostThinkNewlineTrim && visible) {
+            if (visible.startsWith('\r\n')) {
+              visible = visible.slice(2);
+              pendingPostThinkNewlineTrim = false;
+            } else if (visible === '\r') {
+              visible = '';
+            } else if (visible.startsWith('\n')) {
+              visible = visible.slice(1);
+              pendingPostThinkNewlineTrim = false;
+            } else {
+              pendingPostThinkNewlineTrim = false;
+            }
+          } else if (pendingPostThinkNewlineTrim && scrubber.inBlock) {
+            pendingPostThinkNewlineTrim = false;
+          }
+          if (
+            (wasInBlock || Boolean(thinking)) &&
+            !scrubber.inBlock &&
+            !visible &&
+            /<\/(?:think|thinking|reasoning|thought)>$/i.test(combinedTail)
+          ) {
+            pendingPostThinkNewlineTrim = true;
+          }
+        }
         if (thinking) {
           markFirstToken();
+          markSemanticProgress();
           thinkingText += thinking;
           onDelta({ type: 'thinking', text: thinking });
         }
         if (visible) {
           markFirstToken();
+          markSemanticProgress();
           contentText += visible;
           onDelta({ type: 'content', text: visible });
         }
       }
-
       if (Array.isArray(delta.tool_calls)) {
+        markFirstToken();
+        markSemanticProgress();
         for (const tc of delta.tool_calls) {
           let idx = typeof tc.index === 'number' ? tc.index : 0;
           const existing = toolAcc.get(idx);
-          // Isolate distinct tool calls if an upstream bridge reuses index 0 with a new tc.id
           if (
             existing &&
             tc.id &&
@@ -913,7 +850,6 @@ export class OpenRouterClient {
         }
       }
     };
-
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -928,103 +864,102 @@ export class OpenRouterClient {
           const payloadStr = line.slice(5).trim();
           if (payloadStr === '[DONE]') {
             sawDone = true;
+            markSemanticProgress();
             continue;
           }
           try {
             handleJson(JSON.parse(payloadStr));
           } catch {
-            // ignore malformed partial SSE chunk
           }
         }
       }
-      const { visible, thinking } = scrubber.flush();
-      if (thinking) {
-        thinkingText += thinking;
-        onDelta({ type: 'thinking', text: thinking });
-      }
-      if (visible) {
-        contentText += visible;
-        onDelta({ type: 'content', text: visible });
+      if (idleTimedOut && !signal?.aborted) {
+        streamErrorSubcode = 'stream_idle_timeout';
+        streamErrorCode = 504;
+        const idleSec = Math.max(1, Math.round((gotFirstSemanticDelta ? postTtftIdleMs : preTtftIdleMs) / 1000));
+        streamErrorMessage = `${isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter'} stream idle timeout (${idleSec}s with no token progress).`;
+      } else {
+        let { visible, thinking } = scrubber.flush();
+        if (!scrubberHasNativeTrim && pendingPostThinkNewlineTrim && visible) {
+          if (visible.startsWith('\r\n')) visible = visible.slice(2);
+          else if (visible.startsWith('\n')) visible = visible.slice(1);
+          pendingPostThinkNewlineTrim = false;
+        }
+        if (thinking) {
+          thinkingText += thinking;
+          onDelta({ type: 'thinking', text: thinking });
+        }
+        if (visible) {
+          contentText += visible;
+          onDelta({ type: 'content', text: visible });
+        }
       }
     } catch (err) {
       const msg = this.secretStore ? this.secretStore.redactText(err?.message || 'OpenRouter stream error') : (err?.message || 'OpenRouter stream error');
-      if (err?.name === 'AbortError' || signal?.aborted) { aborted = true; doneReason = 'cancelled'; }
-      else if (!contentText && toolAcc.size === 0 && transientStreamRetries < 2) { streamErrorMessage = msg; }
+      if (signal?.aborted || (err?.name === 'AbortError' && !idleTimedOut)) { aborted = true; doneReason = 'cancelled'; }
+      else if (idleTimedOut) {
+        streamErrorSubcode = 'stream_idle_timeout';
+        streamErrorCode = 504;
+        streamErrorMessage = `${isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter'} stream idle timeout.`;
+      } else if (contentText.trim().length > 0 || (!contentText && toolAcc.size === 0 && transientStreamRetries < 2)) { streamErrorMessage = msg; }
       else { throw new Error(msg); }
     } finally {
+      if (idleTimer) clearTimeout(idleTimer);
+      signal?.removeEventListener('abort', onBodyOuterAbort);
       reader.releaseLock();
     }
-
     const toolCalls = [];
-    const sortedIndices = [...toolAcc.keys()].sort((a, b) => a - b);
-    for (const idx of sortedIndices) {
-      const entry = toolAcc.get(idx);
-      if (!entry.name) continue;
-      let parsedArgs = {};
-      if (entry.argsStr.trim()) {
-        try {
-          const candidate = JSON.parse(entry.argsStr);
-          // Keep non-object JSON or parse failures as raw string so extractToolProposals reports a clean parseError
-          // instead of inventing a synthetic `{ _raw }` field that poisons tool handlers and model history.
-          parsedArgs =
-            candidate && typeof candidate === 'object' && !Array.isArray(candidate)
-              ? candidate
-              : entry.argsStr;
-        } catch {
-          parsedArgs = entry.argsStr;
+    if (sawDone && !aborted && !idleTimedOut && !streamErrorMessage && doneReason !== 'error') {
+      const sortedIndices = [...toolAcc.keys()].sort((a, b) => a - b);
+      for (const idx of sortedIndices) {
+        const entry = toolAcc.get(idx);
+        if (!entry.name) continue;
+        let parsedArgs = {};
+        if (entry.argsStr.trim()) {
+          try {
+            const candidate = JSON.parse(entry.argsStr);
+            parsedArgs =
+              candidate && typeof candidate === 'object' && !Array.isArray(candidate)
+                ? candidate
+                : entry.argsStr;
+          } catch {
+            parsedArgs = entry.argsStr;
+          }
         }
+        toolCalls.push({ id: entry.id, function: { name: entry.name, arguments: parsedArgs } });
       }
-      toolCalls.push({
-        id: entry.id,
-        function: {
-          name: entry.name,
-          arguments: parsedArgs,
-        },
-      });
     }
-
-    const completedCleanly = !aborted && !streamErrorMessage && doneReason !== 'error' && (sawDone || doneReason !== null);
+    const completedCleanly =
+      !aborted &&
+      !idleTimedOut &&
+      !streamErrorMessage &&
+      doneReason !== 'error' &&
+      (toolAcc.size > 0 ? sawDone : sawDone || doneReason !== null);
     const producedNothing = !contentText && !thinkingText && toolCalls.length === 0;
     const producedNoVisibleOrTools = !contentText && toolCalls.length === 0;
-    if (!aborted && !completedCleanly && producedNoVisibleOrTools && transientStreamRetries < 2) {
-      transientStreamRetries += 1;
-      retryCount += 1;
-      thinkingText = '';
-      lastRetryReason = 'transient_stream_error_retry';
-      try {
-        await this.#abortableSleep(400 * transientStreamRetries, signal);
-      } catch (sleepErr) {
-        if (sleepErr?.name === 'AbortError' || signal?.aborted) {
-          return abortedReturn(retryCount, lastRetryReason);
-        }
-        throw sleepErr;
-      }
+    if (!aborted && !idleTimedOut && !completedCleanly && producedNoVisibleOrTools && transientStreamRetries < 2) {
+      transientStreamRetries += 1; retryCount += 1; thinkingText = ''; lastRetryReason = 'transient_stream_error_retry';
+      try { await this.#abortableSleep(400 * transientStreamRetries, signal); }
+      catch (sleepErr) { if (sleepErr?.name === 'AbortError' || signal?.aborted) return abortedReturn(retryCount, lastRetryReason); throw sleepErr; }
       continue;
     }
     if (!aborted && (streamErrorMessage || doneReason === 'error') && producedNothing) {
-      const err = new Error(
-        streamErrorMessage || 'OpenRouter stream terminated with provider error (finish_reason=error).',
-      );
+      const err = new Error(streamErrorMessage || 'OpenRouter stream terminated with provider error (finish_reason=error).');
       err.statusCode = streamErrorCode || 502;
+      if (streamErrorSubcode) err.errorCode = streamErrorSubcode;
       err.retryCount = retryCount;
       throw err;
     }
     const normUsage = normalizeReportedUsage({
-      promptTokens,
-      cachedTokens: cachedPromptTokens,
-      cacheWriteTokens,
-      providerCostUsd,
-      evalTokens: completionTokens,
+      promptTokens, cachedTokens: cachedPromptTokens, cacheWriteTokens, providerCostUsd, evalTokens: completionTokens,
     });
-
     return {
-      reportedModel,
-      contentText,
-      thinkingText,
-      toolCalls,
+      reportedModel, contentText, thinkingText, toolCalls,
       doneReason: doneReason || (sawDone ? 'stop' : null),
-      cacheStrategy: activeStrategy.mode,
+      cacheStrategy: activeStrategy.mode, voolTelemetry, streamErrorMessage,
+      ...(streamErrorSubcode ? { errorCode: streamErrorSubcode } : {}),
       usage: {
+        ...emptyUsage(),
         prompt_eval_count: normUsage.prompt_eval_count,
         prompt_eval_cached_count: normUsage.prompt_eval_cached_count,
         prompt_eval_uncached_count: normUsage.prompt_eval_uncached_count,
@@ -1032,17 +967,9 @@ export class OpenRouterClient {
         provider_cost_usd: normUsage.provider_cost_usd,
         eval_count: normUsage.eval_count,
         usage_anomaly: normUsage.usage_anomaly,
-        load_duration_ns: null,
-        prompt_eval_duration_ns: null,
-        eval_duration_ns: null,
-        total_duration_ns: null,
       },
-      ttftMs,
-      wallMs: Math.round(performance.now() - started),
-      completedCleanly,
-      aborted,
-      retryCount,
-      lastRetryReason,
+      ttftMs, wallMs: Math.round(performance.now() - started),
+      completedCleanly, aborted, retryCount, lastRetryReason,
     };
     }
   }

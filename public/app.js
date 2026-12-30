@@ -1,18 +1,14 @@
 import { formatCompactUrlLabel, isSafeHttpUrl, renderMarkdownToFragment } from '/markdown.js';
 import { renderChartOrSafeFallback } from '/charts.js';
 import { createIcon } from '/icons.js';
-import {
-  UI_LANGUAGE_OPTIONS,
-  applyDomTranslations,
-  formatBytes,
-  formatUsdMeter,
-  formatUsdShort,
-  getActiveUiLanguage,
-  getBilingualDetectPrompt,
-  normalizeUiLanguage,
-  t,
-} from '/i18n.js';
-
+import { appendVoolCloudTurnHeaderNodes } from '/vool_mind_pills.js';
+import { buildVoolCloudRecoveryRow } from '/vool_recovery_card.js';
+import { mountVoolSparkGiftUi } from '/vool_gift_ui.js';
+import { isLegacyQwen25CoderModel, renderLegacyQwen25UpgradeNudge, renderLocalGearChoicesSection } from '/vool_local_gear.js';
+import { createUpdateNotifierController } from '/vool_update_notifier.js';
+import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, renderCpQrSvg } from '/vool_qr_and_resizers.js';
+let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
+import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
 const STORAGE_DISCLOSURE_KEY = 'vool_forge_disclosure_v1';
 const STORAGE_INSPECTOR_KEY = 'vool_forge_inspector_v1';
 const STORAGE_QUEUE_KEY = 'vool_goblin_dispatch_queue_v1';
@@ -22,56 +18,71 @@ const STORAGE_SCROLL_KEY = 'vool_goblin_scroll_v1';
 const STORAGE_DESIGN_KEY = 'vool_goblin_readability_design_v1';
 const STORAGE_HIDE_CLOUD_BANNER_KEY = 'vool_goblin_hide_cloud_banner_v1';
 const VALID_DESIGNS = new Set(['baseline', 'everyday', 'technical', 'adaptive']);
-const IS_WINDOWS_UI = /\bWin(?:32|64|dows)\b/i.test(
-  String(globalThis.navigator?.userAgent || globalThis.navigator?.platform || ''),
-);
+const IS_WINDOWS_UI = /\bWin(?:32|64|dows)\b/i.test(String(globalThis.navigator?.userAgent || globalThis.navigator?.platform || ''));
 const HOST_DEVICE_NOUN = IS_WINDOWS_UI ? 'this PC' : 'this Mac';
 const REVEAL_FILE_LABEL = IS_WINDOWS_UI ? 'Reveal in Explorer' : 'Reveal in Finder';
-
 function isCloudBannerDismissed() {
-  try {
-    return localStorage.getItem(STORAGE_HIDE_CLOUD_BANNER_KEY) === '1';
-  } catch {
-    return false;
-  }
+  try { return localStorage.getItem(STORAGE_HIDE_CLOUD_BANNER_KEY) === '1'; } catch { return false; }
 }
-
 function setCloudBannerDismissed(hidden) {
   try {
     if (hidden) localStorage.setItem(STORAGE_HIDE_CLOUD_BANNER_KEY, '1');
     else localStorage.removeItem(STORAGE_HIDE_CLOUD_BANNER_KEY);
-  } catch {
-    // ignore storage failures
-  }
+  } catch {}
 }
-
+function getVoolSparkFactState() {
+  if (!state.voolCloudConfigured) return 'not_active';
+  const p = state.voolCloudPass;
+  if (!p) return state.voolCloudError ? 'error' : 'checking';
+  const st = String(p.status || '').toLowerCase();
+  if (st === 'unfunded' || st === 'revoked' || st === 'merged') return 'not_active';
+  if (st === 'expired') return 'expired';
+  if (st === 'exhausted' || Number(p.units_remaining ?? 0) <= 0) return 'paused_empty';
+  if (p.tier === 'pro' && !p.no_time_throttles && Number(p.daily_fast_pct_remaining ?? 100) <= 0 && Number(p.frontier_bank_pct_remaining ?? 100) <= 0 && Number(p.burst_units_remaining ?? 0) <= 0) return 'paused_daily';
+  return 'active';
+}
+function isVoolSparkUsable() { return getVoolSparkFactState() === 'active'; }
+function getVoolSparkSelectLabel() {
+  const fs = getVoolSparkFactState();
+  return fs === 'active' ? 'VOOL Spark · Active' : fs === 'paused_empty' ? 'VOOL Spark · Paused (0 Credits)' : fs === 'paused_daily' ? 'VOOL Spark · Paused (Usage Limit)' : fs === 'expired' ? 'VOOL Spark · Expired' : fs === 'error' ? 'VOOL Spark · Offline' : fs === 'checking' ? 'VOOL Spark (Cloud)' : 'VOOL Spark · Not Active';
+}
+function syncVoolSparkStateBanner() {
+  if (activeProvider() !== 'vool_cloud') return;
+  const fs = getVoolSparkFactState();
+  if (fs === 'active' || fs === 'checking') { setBanner(''); return; }
+  const map = {
+    paused_empty: ['VOOL Spark is paused (0 credits remaining) — top up to resume Cloud AI, or switch to Local Ollama.', 'Top Up VOOL Spark'],
+    paused_daily: ['VOOL Spark daily usage limit reached — add VOOL Spark Burst to continue now, or switch to Local Ollama.', 'Add VOOL Spark'],
+    expired: ['Your VOOL Spark pass has expired — top up to reactivate Cloud AI, or switch to Local Ollama.', 'Renew VOOL Spark'],
+    error: [`VOOL Spark status check failed (${state.voolCloudError || 'offline'}) — retry or switch to Local Ollama.`, 'Open VOOL Spark'],
+    not_active: ['VOOL Spark isn’t active yet — activate credits to use Cloud AI, or switch back to Local Ollama.', state.voolCloudPass?.status === 'unfunded' ? 'Activate VOOL Spark' : 'Get VOOL Spark'],
+  };
+  const [msg, actionLabel] = map[fs] || map.not_active;
+  setBanner(msg, { actionLabel, onAction: () => openCloudPassDialog() });
+}
 function syncCloudBannerVisibility() {
-  const dismissed = isCloudBannerDismissed();
-  const shouldShow = activeProvider() === 'openrouter' && state.activeView === 'chat' && !dismissed;
-  if (els.cloudBanner) els.cloudBanner.classList.toggle('hidden', !shouldShow);
+  const dismissed = isCloudBannerDismissed(), ap = activeProvider();
+  const vcActive = ap === 'vool_cloud' && isVoolSparkUsable();
+  const shouldShow = (ap === 'openrouter' || vcActive) && state.activeView === 'chat' && !dismissed;
+  if (els.cloudBanner) {
+    els.cloudBanner.classList.toggle('hidden', !shouldShow);
+    const txt = els.cloudBanner.querySelector('.cloud-banner-text');
+    if (txt) txt.textContent = ap === 'vool_cloud' ? 'VOOL Spark Cloud: Messages use VOOL Mind in the cloud. Your private local memory stays on this device.' : 'Cloud mode (OpenRouter): Messages in this chat are sent to OpenRouter. Your private local memory stays on this device.';
+  }
   if (els.restoreCloudBannerBtn) els.restoreCloudBannerBtn.classList.toggle('hidden', !dismissed);
 }
-
 function loadSelectedChatId() {
   try {
     const raw = sessionStorage.getItem(STORAGE_SELECTED_CHAT_KEY);
     return raw && typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
-
 function saveSelectedChatId(chatId) {
   const cleanId = chatId && typeof chatId === 'string' && chatId.trim() ? chatId.trim() : null;
   try {
-    if (cleanId) {
-      sessionStorage.setItem(STORAGE_SELECTED_CHAT_KEY, cleanId);
-    } else {
-      sessionStorage.removeItem(STORAGE_SELECTED_CHAT_KEY);
-    }
-  } catch {
-    // ignore storage failures
-  }
+    if (cleanId) sessionStorage.setItem(STORAGE_SELECTED_CHAT_KEY, cleanId);
+    else sessionStorage.removeItem(STORAGE_SELECTED_CHAT_KEY);
+  } catch {}
   try {
     const curUrl = new URL(window.location.href);
     if (curUrl.searchParams.has('chat') && curUrl.searchParams.get('embed') !== '1') {
@@ -79,11 +90,8 @@ function saveSelectedChatId(chatId) {
       else curUrl.searchParams.delete('chat');
       window.history.replaceState(null, '', curUrl.toString());
     }
-  } catch {
-    // ignore history API failures
-  }
+  } catch {}
 }
-
 function loadSavedScrollByChat() {
   try {
     const raw = sessionStorage.getItem(STORAGE_SCROLL_KEY);
@@ -94,15 +102,12 @@ function loadSavedScrollByChat() {
     return {};
   }
 }
-
 function saveScrollByChatToStorage() {
   try {
     sessionStorage.setItem(STORAGE_SCROLL_KEY, JSON.stringify(state.scrollByChat || {}));
   } catch {
-    // ignore storage failures
   }
 }
-
 function loadSavedDrafts() {
   try {
     const raw = sessionStorage.getItem(STORAGE_DRAFTS_KEY);
@@ -113,27 +118,22 @@ function loadSavedDrafts() {
     return {};
   }
 }
-
 function saveDraftsToStorage() {
   try {
     sessionStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(state.draftsByChat || {}));
   } catch {
-    // ignore storage failures
   }
 }
-
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const IS_EMBED = URL_PARAMS.get('embed') === '1';
 if (IS_EMBED) {
   document.documentElement.dataset.embed = '1';
 }
-
 function resolveInitialDesign() {
   const fromUrl = (URL_PARAMS.get('design') || '').trim().toLowerCase();
   if (VALID_DESIGNS.has(fromUrl)) return fromUrl;
   return 'everyday';
 }
-
 function resolveDefaultInspectorForDesign(design) {
   const fromUrl = (URL_PARAMS.get('inspector') || '').trim().toLowerCase();
   if (fromUrl === 'open' || fromUrl === '1') return true;
@@ -141,7 +141,6 @@ function resolveDefaultInspectorForDesign(design) {
   if (design === 'everyday' || design === 'adaptive') return false;
   return true;
 }
-
 function loadSavedQueue() {
   try {
     const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
@@ -167,7 +166,6 @@ function loadSavedQueue() {
     return {};
   }
 }
-
 function saveQueueToStorage() {
   try {
     const clean = {};
@@ -183,18 +181,28 @@ function saveQueueToStorage() {
     }
     localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(clean));
   } catch {
-    // ignore storage quota/privacy mode failures
   }
 }
-
+const STORAGE_VOOL_CARDS_KEY = 'vool_card_edits_v1';
+function loadSavedVoolCardEdits() {
+  try { const p = JSON.parse(localStorage.getItem(STORAGE_VOOL_CARDS_KEY) || '{}'); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; } catch { return {}; }
+}
+function saveVoolCardEdits() {
+  try {
+    const entries = Object.entries(state.voolCardEdits || {});
+    state.voolCardEdits = entries.length > 200 ? Object.fromEntries(entries.slice(entries.length - 200)) : state.voolCardEdits || {};
+    localStorage.setItem(STORAGE_VOOL_CARDS_KEY, JSON.stringify(state.voolCardEdits));
+  } catch {}
+}
 const state = {
-  providerModels: { ollama: [], local_openai: [], openrouter: [] }, runningModels: [], ollamaOk: false, ollamaError: null,
+  providerModels: { ollama: [], local_openai: [], openrouter: [], vool_cloud: [] }, runningModels: [], ollamaOk: false, ollamaError: null,
   ollamaUrl: '', ollamaVersion: null, localOpenAiOk: false, localOpenAiError: null,
-  localOpenAiUrl: 'http://127.0.0.1:1234/v1', openRouterConfigured: false, openRouterError: null, hardwareAdvice: null,
-  hardwareAdviceLoading: false, setupScanResult: null, setupScanInFlight: false, setupInitialScanDone: false,
+  localOpenAiUrl: 'http://127.0.0.1:1234/v1', openRouterConfigured: false, openRouterError: null,
+  voolCloudConfigured: false, voolCloudError: null, voolCloudPass: null, voolCloudWallets: [], voolCloudSelectedTier: 'pro', voolCloudCustomAmountUsdc: 55, voolCloudCustomConfig: null, voolCloudIntent: null, hardwareAdvice: null,
+  hardwareAdviceLoading: false, setupScanResult: null, modelStorage: null, setupScanInFlight: false, setupInitialScanDone: false,
   setupStartEngineInFlight: false, setupInlineKeySaving: false, setupLastFocusScanAt: 0, setupPullInFlight: false,
   setupPullModel: '', setupPullApproxGb: 0, setupPullStatus: '', setupPullBytesText: '', setupPullPercent: null,
-  setupPullAbort: null, setupPullQueue: [], setupKeyScanInFlight: false, setupKeyScanDone: false, setupKeyScanError: '',
+  setupPullAbort: null, setupPullQueue: [], setupSelectedModelsDir: '', setupUserPickedDrive: false, setupKeyScanInFlight: false, setupKeyScanDone: false, setupKeyScanError: '',
   setupKeyStorageTarget: '', setupDiscoveredKeys: [], setupShowKeychainCmd: false, dismissedGpuSpillModel: '',
   updateInfo: null, updateDownloaded: null, updateDownloading: false, updateError: null, activeTxReceipt: null,
   secretsStatus: null, milestoneBEnabled: false,
@@ -205,6 +213,7 @@ const state = {
   pendingPlans: [], plansByTurn: {}, planUiState: {}, toolCallsByTurn: {}, pendingAttachments: [], attachmentsByTurn: {},
   workspaceTree: { bound: false, exists: false, workspace_root: null, git_status: null, entries: [] },
   workspaceGitStatus: null, deletions: [], selectedPreviewPath: null, selectedPreviewData: null, liveShellOutputs: {},
+  voolCardEdits: loadSavedVoolCardEdits(),
   draftsByChat: loadSavedDrafts(), scrollByChat: loadSavedScrollByChat(), draftRevision: 0, submitInFlight: false,
   queueByChat: loadSavedQueue(), queuePausedByChat: {}, chatRuntimeById: {}, liveTurnsByChat: {},
   unreadCompletedChats: new Set(), unreadFailedChats: new Set(), scheduler: null, eventSource: null,
@@ -212,9 +221,10 @@ const state = {
   expandedThinkingKeys: new Set(), turnFeedback: {}, turnFeedbackReason: {}, turnFeedbackSavedBadge: {}, notifications: [],
   unreadNotificationsCount: 0, lastSyncedDockCount: -1, everydayOpenMenuTurnId: null, everydayMenuDropup: false,
   everydayOpenDrawers: new Set(), cookingDemoTimer: null, userDetachedScroll: false, streaming: false, streamAbort: null,
-  activeStreamPromise: null, userInitiatedStop: false, stopAndSendInFlight: false, bannerScope: null, activeView: 'chat',
+  activeStreamPromise: null, userInitiatedStop: false, stopAndSendInFlight: false, uploadsInFlight: 0,
+  bannerScope: null, bannerSeq: 0, bannerAutoTimer: null, activeView: 'chat',
   activeSettingsTab: 'model', extensions: [], extensionsSummary: null, skillsFolderInfo: null, orPickerOpen: false,
-  orPickerSearch: '', orPickerOpenGroups: new Set(), explorerFilter: '', settingsFilter: '',
+  orPickerSearch: '', orPickerOpenGroups: new Set(), orPickerActiveIndex: -1, cmdActiveIndex: 0, explorerFilter: '', settingsFilter: '',
   disclosure: ['everyday', 'detailed', 'forensic'].includes(URL_PARAMS.get('disclosure')) ? URL_PARAMS.get('disclosure') : loadSavedPref(STORAGE_DISCLOSURE_KEY, 'detailed'),
   design: resolveInitialDesign(), inspectedTurnId: null,
   appearanceOverrides: { theme: ['dark', 'light', 'system'].includes(URL_PARAMS.get('theme')) ? URL_PARAMS.get('theme') : null, accent: ['amber', 'steel', 'emerald', 'violet'].includes(URL_PARAMS.get('accent')) ? URL_PARAMS.get('accent') : null, fontScale: ['95', '100', '110'].includes(URL_PARAMS.get('scale')) ? Number(URL_PARAMS.get('scale')) : null, },
@@ -222,7 +232,6 @@ const state = {
   inspectorOpen: URL_PARAMS.has('inspector') ? resolveDefaultInspectorForDesign(resolveInitialDesign()) : IS_EMBED ? resolveDefaultInspectorForDesign(resolveInitialDesign()) : loadSavedPref(STORAGE_INSPECTOR_KEY, resolveDefaultInspectorForDesign(resolveInitialDesign()) ? '1' : '0') !== '0',
   mobileDrawerOpen: false, mobileInspectorOpen: URL_PARAMS.get('inspector') === 'open' && window.innerWidth <= 1120,
 };
-
 function logDispatchEvent(event, detail = {}) {
   const entry = { ts: new Date().toISOString(), event, ...detail };
   state.dispatchLog.push(entry);
@@ -230,10 +239,8 @@ function logDispatchEvent(event, detail = {}) {
   try {
     window.__goblinDispatchLog = state.dispatchLog;
   } catch {
-    // ignore
   }
 }
-
 function loadSavedPref(key, fallback) {
   try {
     const v = localStorage.getItem(key);
@@ -242,20 +249,17 @@ function loadSavedPref(key, fallback) {
     return fallback;
   }
 }
-
 function savePref(key, value) {
   try {
     localStorage.setItem(key, String(value));
   } catch {
-    // ignore private browsing storage errors
   }
 }
-
 const $id = (id) => document.getElementById(id);
 const els = {
   shell: $id('forge-shell'), railChatBtn: $id('rail-chat-btn'), railInspectorBtn: $id('rail-inspector-btn'),
   railFilesBtn: $id('rail-files-btn'), railMemoryBtn: $id('rail-memory-btn'), railExtensionsBtn: $id('rail-extensions-btn'),
-  railCmdBtn: $id('rail-cmd-btn'), railHelpBtn: $id('rail-help-btn'), railSettingsBtn: $id('rail-settings-btn'),
+  railCmdBtn: $id('rail-cmd-btn'), railSparkBtn: $id('rail-spark-btn'), railHelpBtn: $id('rail-help-btn'), railSettingsBtn: $id('rail-settings-btn'),
   railThemeBtn: $id('rail-theme-btn'), explorerFilter: $id('explorer-filter'), explorerCloseMobileBtn: $id('explorer-close-mobile-btn'),
   sessionsCount: $id('sessions-count'), chatList: $id('chat-list'), archivedChatsDetails: $id('archived-chats-details'),
   archivedCount: $id('archived-count'), archivedChatList: $id('archived-chat-list'), newChatBtn: $id('new-chat-btn'),
@@ -264,12 +268,12 @@ const els = {
   vaultCount: $id('vault-count'), explorerVaultList: $id('explorer-vault-list'), mainPane: $id('main-pane'),
   toggleExplorerBtn: $id('toggle-explorer-btn'), toggleInspectorBtn: $id('toggle-inspector-btn'), inspectorCloseBtn: $id('inspector-close-btn'),
   inspectorStatusPill: $id('inspector-status-pill'), inspectorBody: $id('inspector-body'), providerSelect: $id('provider-select'),
-  providerStatusPill: $id('provider-status-pill'), providerStatusLabel: $id('provider-status-label'), orSettingsStatusPill: $id('or-settings-status-pill'),
+  providerStatusPill: $id('provider-status-pill'), providerStatusLabel: $id('provider-status-label'), voolCloudFuelPill: $id('vool-cloud-fuel-pill'), orSettingsStatusPill: $id('or-settings-status-pill'),
   orSettingsStatusLabel: $id('or-settings-status-label'), modelSelect: $id('model-select'), orModelPickerWrap: $id('or-model-picker-wrap'),
   orModelPickerBtn: $id('or-model-picker-btn'), orPickerBtnLabel: $id('or-picker-btn-label'), orPickerBtnPrice: $id('or-picker-btn-price'),
   orModelPickerPanel: $id('or-model-picker-panel'), orPickerSearch: $id('or-picker-search'), orPickerCount: $id('or-picker-count'),
   orPickerList: $id('or-picker-list'), modelMetaPill: $id('model-meta-pill'), cloudChatMeter: $id('cloud-chat-meter'),
-  copyAllBtn: $id('copy-all-btn'), updatePill: $id('update-pill'), refreshModelsBtn: $id('refresh-models-btn'),
+  copyAllBtn: $id('copy-all-btn'), updatePill: $id('update-pill'), brandVersionPill: $id('brand-version-pill'), brandUpdateTarget: $id('brand-update-target'), refreshModelsBtn: $id('refresh-models-btn'),
   cloudBanner: $id('cloud-banner'), langDetectBanner: $id('lang-detect-banner'), langDetectNative: $id('lang-detect-native'),
   langDetectEnglish: $id('lang-detect-english'), langDetectAcceptBtn: $id('lang-detect-accept-btn'), langDetectDeclineBtn: $id('lang-detect-decline-btn'),
   dismissCloudBannerBtn: $id('dismiss-cloud-banner-btn'), restoreCloudBannerBtn: $id('restore-cloud-banner-btn'), returnLocalBtn: $id('return-local-btn'),
@@ -335,7 +339,7 @@ const els = {
   clearPhoneNtfyTopicBtn: $id('clear-phone-ntfy-topic-btn'), phoneTgTokenInput: $id('phone-tg-token-input'), phoneTgChatInput: $id('phone-tg-chat-input'),
   savePhoneTgBtn: $id('save-phone-tg-btn'), clearPhoneTgBtn: $id('clear-phone-tg-btn'), testPhonePushBtn: $id('test-phone-push-btn'),
   phonePushStatus: $id('phone-push-status'), secretProviderSelect: $id('secret-provider-select'), secretCustomExtName: $id('secret-custom-ext-name'),
-  verifySelectedKeyBtn: $id('verify-selected-key-btn'), secretVerifyFeedback: $id('secret-verify-feedback'), configuredKeysPills: $id('configured-keys-pills'),
+  verifySelectedKeyBtn: $id('verify-selected-key-btn'), refreshKeychainSecretsBtn: $id('refresh-keychain-secrets-btn'), secretVerifyFeedback: $id('secret-verify-feedback'), configuredKeysPills: $id('configured-keys-pills'),
   topbarLangSelect: $id('topbar-lang-select'), settingsTopLangSelect: $id('settings-top-lang-select'), helpSupportDialog: $id('help-support-dialog'),
   helpSupportCloseX: $id('help-support-close-x'), helpTabFaqBtn: $id('help-tab-faq-btn'), helpTabBugBtn: $id('help-tab-bug-btn'),
   helpPanelFaq: $id('help-panel-faq'), helpPanelBug: $id('help-panel-bug'), helpFaqSearch: $id('help-faq-search'),
@@ -345,7 +349,6 @@ const els = {
   bugReportCopyBtn: $id('bug-report-copy-btn'), bugReportPrivateGhLink: $id('bug-report-private-gh-link'), bugReportSubmitBtn: $id('bug-report-submit-btn'),
 };
 if (IS_WINDOWS_UI) els.shortcutImportMacosBtn?.classList.add('hidden');
-
 const HELP_TOPICS = {
   provider_pq: {
   label: 'How provider connections and Post-Quantum TLS protect your data', title: 'Local Loopback vs. Post-Quantum Cloud', lines: [ 'Local Ollama / Local Server runs 100% on 127.0.0.1 — zero prompts, files, or tokens leave your machine.', 'OpenRouter Cloud uses TLS 1.3 with Hybrid Post-Quantum Key Exchange (X25519MLKEM768 · NIST FIPS 203) and keeps your private local memories blocked by default (exclude_all).', ], },
@@ -361,11 +364,8 @@ const HELP_TOPICS = {
   label: 'How Permissions, OS Seatbelt, and paid-skill safeguards work', title: 'OS Seatbelt & Paid-Action Safeguards', lines: [ 'Each chat starts in an isolated scratch folder; outside folders require your explicit Approval Card click.', 'On macOS, skills and sandboxed commands run inside kernel Seatbelt (blocking SSH, AWS, Keychain, and VOOL DB reads).', 'Paid external skills (like Fal.ai media) and Action-PIN wallet tools always pause for approval — even in PERM: YOLO.', ], },
   local_server_advanced: {
   label: 'When to use Local Server (:1234 / :8080)', title: 'Advanced BYO Local Endpoint (:1234 / :8080)', lines: [ 'You do NOT need to install anything extra if Local Ollama is running.', 'Use this only when you deliberately start your own OpenAI-compatible daemon (llama-server --port 8080, mlx_lm.server, vLLM, or LM Studio Developer Server :1234).', ], },
-
 };
-
 let activeOpenHelpAnchor = null;
-
 function closeOpenHelpTip() {
   if (!activeOpenHelpAnchor) return;
   activeOpenHelpAnchor.classList.remove('is-open', 'is-dropup', 'is-align-right');
@@ -373,7 +373,6 @@ function closeOpenHelpTip() {
   if (btn) btn.setAttribute('aria-expanded', 'false');
   activeOpenHelpAnchor = null;
 }
-
 function positionAndOpenHelpTip(anchor, btn) {
   if (activeOpenHelpAnchor && activeOpenHelpAnchor !== anchor) closeOpenHelpTip();
   const rect = btn.getBoundingClientRect();
@@ -383,7 +382,6 @@ function positionAndOpenHelpTip(anchor, btn) {
   btn.setAttribute('aria-expanded', 'true');
   activeOpenHelpAnchor = anchor;
 }
-
 function populateHelpTipCard(card, btn, topicKey) {
   const spec = HELP_TOPICS[topicKey];
   if (!spec) return;
@@ -403,7 +401,6 @@ function populateHelpTipCard(card, btn, topicKey) {
     card.appendChild(makeEl('p', { className: 'vool-help-card-p' }, line));
   }
 }
-
 function refreshMountedHelpTopics() {
   for (const anchor of document.querySelectorAll('[data-help-mounted]')) {
     const key = anchor.getAttribute('data-help-mounted');
@@ -412,7 +409,6 @@ function refreshMountedHelpTopics() {
     if (key && btn && card) populateHelpTipCard(card, btn, key);
   }
 }
-
 function createHelpTipBadge(topicKey) {
   const spec = HELP_TOPICS[topicKey];
   if (!spec) return document.createTextNode('');
@@ -455,7 +451,6 @@ function createHelpTipBadge(topicKey) {
   anchor.append(btn, card);
   return anchor;
 }
-
 function mountStaticHelpTopics() {
   for (const slot of document.querySelectorAll('[data-help-topic]')) {
     if (slot.childNodes.length > 0) continue;
@@ -463,14 +458,12 @@ function mountStaticHelpTopics() {
     if (HELP_TOPICS[key]) slot.appendChild(createHelpTipBadge(key));
   }
 }
-
 document.addEventListener('pointerdown', (ev) => {
   if (activeOpenHelpAnchor && !activeOpenHelpAnchor.contains(ev.target)) closeOpenHelpTip();
 });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && activeOpenHelpAnchor) closeOpenHelpTip();
 });
-
 function mountStaticIcons() {
   const map = [
     [els.railChatBtn, 'chat', 17],
@@ -501,20 +494,17 @@ function mountStaticIcons() {
   }
   updateThemeRailIcon();
 }
-
 function effectiveThemeIsDark() {
   const t = document.documentElement.dataset.theme;
   if (t === 'dark') return true;
   if (t === 'light') return false;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 }
-
 function updateThemeRailIcon() {
   if (!els.railThemeBtn) return;
   els.railThemeBtn.textContent = '';
   els.railThemeBtn.appendChild(createIcon(effectiveThemeIsDark() ? 'sun' : 'moon', 16));
 }
-
 async function api(path, options = {}) {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -522,17 +512,18 @@ async function api(path, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+    const errMsg = data.message && /^[a-z0-9_]+$/.test(String(data.error || '')) ? data.message : (data.error || data.message || `Request failed (HTTP ${res.status})`);
+    throw new Error(errMsg);
   }
   return data;
 }
-
 function activeProvider() {
-  return state.activeChat?.provider || els.providerSelect.value || 'ollama';
+  const raw = state.activeChat?.provider || els.providerSelect.value || 'ollama';
+  return raw === 'vool_hybrid' ? 'ollama' : raw;
 }
-
 function isZeroModelSetupState() {
   const prov = activeProvider();
+  if (prov === 'vool_cloud') return false;
   if (prov === 'openrouter') return !state.openRouterConfigured;
   if (prov === 'local_openai') {
     const localOpenAiCount = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding).length;
@@ -541,16 +532,13 @@ function isZeroModelSetupState() {
   const ollamaCount = (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length;
   return !state.ollamaOk || ollamaCount === 0;
 }
-
 function activeProviderModels() {
   return state.providerModels[activeProvider()] || [];
 }
-
 function currentModelInfo() {
   const name = state.activeChat?.selected_model || els.modelSelect.value;
   return activeProviderModels().find((m) => m.name === name) || null;
 }
-
 function applyTheme(theme) {
   if (theme === 'light' || theme === 'dark') {
     document.documentElement.dataset.theme = theme;
@@ -559,7 +547,6 @@ function applyTheme(theme) {
   }
   updateThemeRailIcon();
 }
-
 function applyAppearance(settings) {
   const s = settings || {};
   const ov = state.appearanceOverrides || {};
@@ -567,15 +554,12 @@ function applyAppearance(settings) {
   const accent = ov.accent || s.appearance_accent || 'amber';
   if (accent && accent !== 'amber') document.documentElement.dataset.accent = accent;
   else delete document.documentElement.dataset.accent;
-
   const density = s.appearance_density || 'comfortable';
   if (density && density !== 'comfortable') document.documentElement.dataset.density = density;
   else delete document.documentElement.dataset.density;
-
   const scale = Number(ov.fontScale || s.appearance_font_scale || 100);
   if (scale === 95 || scale === 110) document.documentElement.dataset.fontScale = String(scale);
   else delete document.documentElement.dataset.fontScale;
-
   const nextLang = normalizeUiLanguage(s.ui_language || 'en');
   const prevLang = getActiveUiLanguage();
   applyDomTranslations(document, nextLang);
@@ -597,7 +581,6 @@ function applyAppearance(settings) {
     }
   }
 }
-
 async function persistQuickUiLanguage(rawLang) {
   const nextLang = normalizeUiLanguage(rawLang || 'en');
   if (els.settingUiLanguage) els.settingUiLanguage.value = nextLang;
@@ -614,10 +597,8 @@ async function persistQuickUiLanguage(rawLang) {
       if (els.langDetectBanner) els.langDetectBanner.classList.add('hidden');
     }
   } catch {
-    // non-fatal preview stays active
   }
 }
-
 function createQuickLanguageSelect(extraClass = 'setup-card-lang-select') {
   const curLang = normalizeUiLanguage(state.settings?.ui_language || getActiveUiLanguage() || 'en');
   const sel = makeEl('select', {
@@ -633,20 +614,16 @@ function createQuickLanguageSelect(extraClass = 'setup-card-lang-select') {
   sel.addEventListener('change', () => persistQuickUiLanguage(sel.value));
   return sel;
 }
-
 function applyAppearanceSettings(settings) {
   applyAppearance(settings);
 }
-
 function applyLanguage(lang) {
   if (!lang) return;
   applyAppearance({ ...(state.settings || {}), ui_language: lang });
 }
-
 function normalizeThinkModeUi(v) {
   return v === 'fast' || v === 'off' ? v : 'auto';
 }
-
 function syncThinkModeButton(modeRaw = state.settings?.think_mode) {
   const mode = normalizeThinkModeUi(modeRaw);
   if (els.thinkModeBtn) {
@@ -656,7 +633,6 @@ function syncThinkModeButton(modeRaw = state.settings?.think_mode) {
   }
   if (els.settingThinkMode) els.settingThinkMode.value = mode;
 }
-
 function syncLiveSettingsControls(s) {
   if (!s) return;
   const uiLang = normalizeUiLanguage(s.ui_language || 'en');
@@ -675,13 +651,11 @@ function syncLiveSettingsControls(s) {
   syncThinkModeButton(s.think_mode);
   syncPhonePushFieldVisibility();
 }
-
 function syncPhonePushFieldVisibility() {
   const mode = els.settingPhonePushMode?.value || state.settings?.phone_push_mode || 'off';
   els.phoneNtfySecretRow?.classList.toggle('hidden', mode !== 'ntfy');
   els.phoneTelegramSecretRow?.classList.toggle('hidden', mode !== 'telegram');
 }
-
 function computePendingApprovalsCount() {
   let total = 0;
   const seenChats = new Set();
@@ -694,11 +668,11 @@ function computePendingApprovalsCount() {
   }
   return total;
 }
-
 function syncDockAndBellBadge({ bounce = false } = {}) {
   const unread = Number(state.unreadNotificationsCount || 0);
   const pendingAppr = computePendingApprovalsCount();
-  const total = Math.max(0, unread + pendingAppr);
+  const updateUnread = typeof hasUnreadUpdateNotification === 'function' && hasUnreadUpdateNotification() ? 1 : 0;
+  const total = Math.max(0, unread + pendingAppr + updateUnread);
   if (els.notifBellBadge) {
     els.notifBellBadge.textContent = String(total);
     els.notifBellBadge.classList.toggle('hidden', total === 0);
@@ -711,7 +685,6 @@ function syncDockAndBellBadge({ bounce = false } = {}) {
     }
   }
 }
-
 function ackNotificationRead(notifId) {
   if (!notifId) return;
   api('/api/notifications/ack', { method: 'POST', body: JSON.stringify({ id: notifId, action: 'read' }) })
@@ -722,7 +695,6 @@ function ackNotificationRead(notifId) {
     })
     .catch(() => {});
 }
-
 function showReminderToast(n) {
   if (!n || !els.reminderToastHost) return;
   for (const prev of els.reminderToastHost.querySelectorAll('.reminder-toast')) {
@@ -782,7 +754,6 @@ function showReminderToast(n) {
   els.reminderToastHost.appendChild(toast);
 }
 window.__voolShowReminderToast = showReminderToast;
-
 function renderNotificationsPopover() {
   if (!els.notifList) return;
   els.notifList.textContent = '';
@@ -800,6 +771,13 @@ function renderNotificationsPopover() {
   }
   const items = Array.isArray(state.notifications) ? state.notifications : [];
   const pendingAppr = computePendingApprovalsCount();
+  const updateNotifCard =
+    typeof buildUpdateNotificationPopoverItem === 'function'
+      ? buildUpdateNotificationPopoverItem({ hidePopover: () => els.notifPopover?.hidePopover?.() })
+      : null;
+  if (updateNotifCard) {
+    els.notifList.appendChild(updateNotifCard);
+  }
   if (pendingAppr > 0) {
     const apprItem = makeEl('div', { className: 'notif-item' });
     const head = makeEl('div', { className: 'notif-item-head' });
@@ -820,7 +798,7 @@ function renderNotificationsPopover() {
     }
     els.notifList.appendChild(apprItem);
   }
-  if (!items.length && pendingAppr === 0) {
+  if (!items.length && pendingAppr === 0 && !updateNotifCard) {
     els.notifList.appendChild(makeEl('div', { className: 'notif-empty' }, 'No due reminders or unread alerts.'));
     return;
   }
@@ -860,7 +838,6 @@ function renderNotificationsPopover() {
     els.notifList.appendChild(card);
   }
 }
-
 async function refreshNotifications() {
   try {
     const r = await api('/api/notifications');
@@ -869,7 +846,6 @@ async function refreshNotifications() {
     syncDockAndBellBadge();
   } catch {}
 }
-
 function applyDesignUi() {
   document.documentElement.dataset.design = state.design;
   for (const btn of document.querySelectorAll('.fb-design-btn')) {
@@ -878,7 +854,6 @@ function applyDesignUi() {
     btn.setAttribute('aria-pressed', String(active));
   }
 }
-
 function setDesignMode(nextDesign, { updateInspectorDefault = true } = {}) {
   if (!VALID_DESIGNS.has(nextDesign)) return;
   state.design = nextDesign;
@@ -893,14 +868,12 @@ function setDesignMode(nextDesign, { updateInspectorDefault = true } = {}) {
   renderTranscript({ preserveScroll: true });
   renderInspector();
 }
-
 function applyShellLayout() {
   const showInsp = state.inspectorOpen && state.activeView === 'chat';
   els.shell.classList.toggle('no-explorer', state.explorerCollapsed);
   els.shell.classList.toggle('no-inspector', !showInsp);
   els.shell.classList.toggle('mobile-drawer', state.mobileDrawerOpen);
   els.shell.classList.toggle('mobile-inspector', state.mobileInspectorOpen);
-
   els.railChatBtn.classList.toggle('is-active', state.activeView === 'chat');
   els.railFilesBtn.classList.toggle('is-active', state.activeView === 'files');
   els.railMemoryBtn.classList.toggle('is-active', state.activeView === 'memory');
@@ -913,18 +886,14 @@ function applyShellLayout() {
     state.activeView === 'settings' && state.activeSettingsTab !== 'extensions',
   );
   els.railInspectorBtn.classList.toggle('is-active', showInsp || state.mobileInspectorOpen);
-
   els.viewChat.classList.toggle('hidden', state.activeView !== 'chat');
   els.viewFiles.classList.toggle('hidden', state.activeView !== 'files');
   els.viewMemory.classList.toggle('hidden', state.activeView !== 'memory');
   els.viewSettings.classList.toggle('hidden', state.activeView !== 'settings');
-
-  // Show Cloud mode banner ONLY on Chat view (unless user explicitly dismissed it via "Don't show again")
   syncCloudBannerVisibility();
   if (state.activeView !== 'chat' && state.orPickerOpen) {
     setOrPickerOpen(false);
   }
-
   const isCompact =
     state.design === 'technical'
       ? window.innerWidth <= 959
@@ -932,7 +901,6 @@ function applyShellLayout() {
   const inspVisible = isCompact ? state.mobileInspectorOpen : showInsp;
   els.toggleInspectorBtn.textContent = inspVisible ? 'Hide Inspector' : 'Inspector';
 }
-
 function updatePermissionStatusUi() {
   if (!els.statusPermBtn) return;
   const mode = state.settings?.default_permission_mode || 'standard';
@@ -947,7 +915,6 @@ function updatePermissionStatusUi() {
   els.statusPermBtn.classList.toggle('is-yolo', mode === 'host_yolo' || mode === 'workspace_yolo' || mode === 'workspace_auto');
   els.statusPermBtn.classList.toggle('is-strict', mode === 'strict');
 }
-
 function previewAppearanceFromSettingsForm() {
   applyAppearance({
     ...(state.settings || {}),
@@ -958,10 +925,8 @@ function previewAppearanceFromSettingsForm() {
     appearance_font_scale: Number(els.settingAppearanceFontScale?.value || state.settings?.appearance_font_scale || 100),
   });
 }
-
 function setActiveView(view) {
   if (state.activeView === 'settings' && view !== 'settings' && state.settings) {
-    // Revert any unsaved live appearance preview when leaving Settings without clicking Save
     applyAppearance(state.settings);
   }
   state.activeView = view;
@@ -973,10 +938,10 @@ function setActiveView(view) {
   } else if (view === 'memory') {
     renderMemoryView();
   } else if (view === 'settings') {
+    applySettingsTabUi();
     populateSettingsView();
   }
 }
-
 function applyDisclosureDialUi() {
   for (const btn of document.querySelectorAll('.fb-dial-btn')) {
     const active = btn.dataset.disclosure === state.disclosure;
@@ -984,7 +949,6 @@ function applyDisclosureDialUi() {
     btn.setAttribute('aria-pressed', String(active));
   }
 }
-
 function setDisclosure(level) {
   if (!['everyday', 'detailed', 'forensic'].includes(level)) return;
   state.disclosure = level;
@@ -994,7 +958,6 @@ function setDisclosure(level) {
   renderTranscript({ preserveScroll: true });
   renderInspector();
 }
-
 function detectBannerTone(message = '') {
   const m = String(message || '').trim();
   if (/^(?:✗|cannot reach\b|failed\b|could not\b|no server\b|error\b|openrouter setup failed|download failed|local scan failed|diagnostic export failed)/i.test(m) || /\b(?:failed:|invalid\b[^.!?\n]*\bpin\b|action pin is required|permission denied)\b/i.test(m)) {
@@ -1004,8 +967,15 @@ function detectBannerTone(message = '') {
   if (/^(?:✓|connected to\b|saved\b|installed\b|downloaded\b|copied\b|cleared\b)/i.test(m)) return { tone: 'ok', badge: 'Ready' };
   return { tone: 'info', badge: 'Notice' };
 }
-
-function setBanner(message, { actionLabel = null, onAction = null, scope = 'general', tone = 'auto', isError = false } = {}) {
+function setBanner(
+  message,
+  { actionLabel = null, onAction = null, scope = 'general', tone = 'auto', isError = false, autoClearMs = 0 } = {},
+) {
+  if (state.bannerAutoTimer) {
+    clearTimeout(state.bannerAutoTimer);
+    state.bannerAutoTimer = null;
+  }
+  const seq = ++state.bannerSeq;
   els.statusBanner.textContent = '';
   els.statusBanner.classList.remove('is-tone-error', 'is-tone-warn', 'is-tone-ok', 'is-tone-info');
   if (!message) { state.bannerScope = null; els.statusBanner.classList.add('hidden'); return; }
@@ -1013,14 +983,12 @@ function setBanner(message, { actionLabel = null, onAction = null, scope = 'gene
   const effTone = isError && tone === 'auto' ? 'error' : tone;
   const detected = effTone === 'auto' ? detectBannerTone(message) : { tone: effTone, badge: effTone === 'error' ? 'Offline / Error' : effTone === 'warn' ? 'Action Needed' : effTone === 'ok' ? 'Ready' : 'Notice' };
   els.statusBanner.classList.add(`is-tone-${detected.tone}`);
-
   const mainWrap = makeEl('div', { className: 'status-banner-main' });
   mainWrap.append(
     makeEl('span', { className: 'status-banner-badge' }, detected.badge),
     makeEl('span', {}, message),
   );
   els.statusBanner.appendChild(mainWrap);
-
   const actWrap = makeEl('div', { className: 'status-banner-actions' });
   if (actionLabel && onAction) {
     const btn = makeEl(
@@ -1043,12 +1011,16 @@ function setBanner(message, { actionLabel = null, onAction = null, scope = 'gene
   actWrap.appendChild(closeBtn);
   els.statusBanner.appendChild(actWrap);
   els.statusBanner.classList.remove('hidden');
+  if (Number(autoClearMs) > 0) {
+    state.bannerAutoTimer = setTimeout(() => {
+      state.bannerAutoTimer = null;
+      if (state.bannerSeq === seq) setBanner('');
+    }, Math.max(250, Math.round(Number(autoClearMs))));
+  }
 }
-
 function clearTransientBanner(scope = 'streaming_guard') {
   if (state.bannerScope === scope) setBanner('');
 }
-
 function formatModelMeta(modelName, provider = activeProvider()) {
   const list = state.providerModels[provider] || [];
   const m = list.find((x) => x.name === modelName);
@@ -1104,7 +1076,6 @@ function formatModelMeta(modelName, provider = activeProvider()) {
   }
   return bits.join(' · ');
 }
-
 function resolveTimestampLocale() {
   const uiLang = typeof getActiveUiLanguage === 'function' ? getActiveUiLanguage() : '';
   const navLang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
@@ -1112,7 +1083,6 @@ function resolveTimestampLocale() {
   if (navLang.toLowerCase().startsWith(uiLang.toLowerCase())) return navLang;
   return uiLang;
 }
-
 function prefers12HourClock() {
   try {
     const navLang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : undefined;
@@ -1121,7 +1091,6 @@ function prefers12HourClock() {
     return false;
   }
 }
-
 function formatSmartMessageTimestamp(isoStr, now = new Date()) {
   if (!isoStr) return '';
   const d = new Date(isoStr);
@@ -1135,11 +1104,9 @@ function formatSmartMessageTimestamp(isoStr, now = new Date()) {
     minute: '2-digit',
     hour12: use12,
   }).format(d);
-
   const dayUtc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   const nowUtc = Date.UTC(nowD.getFullYear(), nowD.getMonth(), nowD.getDate());
   const diffDays = Math.round((nowUtc - dayUtc) / 86_400_000);
-
   if (diffDays === 0) return timePart;
   if (diffDays === 1) {
     let yesterdayLabel = 'Yesterday';
@@ -1158,7 +1125,6 @@ function formatSmartMessageTimestamp(isoStr, now = new Date()) {
   ).format(d);
   return `${datePart} · ${timePart}`;
 }
-
 function formatFullLocalTimestamp(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr);
@@ -1176,7 +1142,6 @@ function formatFullLocalTimestamp(isoStr) {
     hour12: use12,
   }).format(d);
 }
-
 function buildSmartClockElement(isoStr, { kind = 'user', title = '' } = {}) {
   const label = formatSmartMessageTimestamp(isoStr);
   if (!label) return null;
@@ -1187,7 +1152,6 @@ function buildSmartClockElement(isoStr, { kind = 'user', title = '' } = {}) {
   el.textContent = label;
   return el;
 }
-
 function buildAssistantSmartClock(turn) {
   const replyIso = turn.completed_at || turn.created_at;
   if (!replyIso) return null;
@@ -1207,11 +1171,9 @@ function buildAssistantSmartClock(turn) {
     title: `Sent: ${formatFullLocalTimestamp(sentIso)} → Replied: ${formatFullLocalTimestamp(replyIso)} (${durSec}s)`,
   });
 }
-
 if (typeof window !== 'undefined') {
   window.formatSmartMessageTimestamp = formatSmartMessageTimestamp;
 }
-
 function formatWorkspaceGitBadgeInfo(gitStatus) {
   if (!gitStatus || !gitStatus.branch) return null;
   const dirtyCount = Number(gitStatus.dirty_count) || 0;
@@ -1222,7 +1184,6 @@ function formatWorkspaceGitBadgeInfo(gitStatus) {
     isDirty: dirtyCount > 0,
   };
 }
-
 function applyGitBadgeElement(el, gitInfo) {
   if (!el) return;
   if (!gitInfo) {
@@ -1237,10 +1198,9 @@ function applyGitBadgeElement(el, gitInfo) {
   el.classList.toggle('is-dirty', gitInfo.isDirty);
   el.classList.remove('hidden');
 }
-
 function renderStatusBar() {
   const root = state.activeChat?.workspace_root;
-  const shortWs = root ? root.split('/').slice(-2).join('/') : 'unbound';
+  const shortWs = root ? root.split(/[\\/]+/).filter(Boolean).slice(-2).join('/') : 'unbound';
   const grant = state.workspaceGrant
     ? state.workspaceGrant.mode === 'workspace_yolo'
       ? ' [YOLO — this workspace]'
@@ -1249,7 +1209,6 @@ function renderStatusBar() {
   els.statusWsText.textContent = `WS: ${shortWs}${grant}`;
   els.statusWsText.title = root || 'No workspace bound';
   applyGitBadgeElement(els.statusGitBadge, root ? formatWorkspaceGitBadgeInfo(state.workspaceGitStatus || state.workspaceTree?.git_status) : null);
-
   if (els.statusExtBtn) {
     const extSum = state.extensionsSummary;
     if (extSum && extSum.offered_schema_count > 0) {
@@ -1265,7 +1224,6 @@ function renderStatusBar() {
       els.statusExtBtn.classList.add('hidden');
     }
   }
-
   const prov = activeProvider().toUpperCase();
   const model = state.activeChat?.selected_model || els.modelSelect.value || 'none';
   const ver = state.provenance?.version || '1.0.0';
@@ -1288,7 +1246,6 @@ function renderStatusBar() {
   els.statusRuntimeText.title = rtFull;
   syncStatusbarOverflow();
 }
-
 function syncStatusbarOverflow() {
   const bar = els.forgeStatusbar;
   const content = els.forgeStatusbarContent;
@@ -1313,14 +1270,12 @@ function syncStatusbarOverflow() {
   btn.title = 'Expand status bar to read all details';
   btn.setAttribute('aria-label', 'Expand status bar details');
 }
-
 function getChatRuntime(chatId = state.activeChatId) {
   if (!chatId) return null;
   if (state.chatRuntimeById[chatId]) return state.chatRuntimeById[chatId];
   const found = (state.chats || []).find((c) => c.id === chatId);
   return found?.runtime_state || null;
 }
-
 function isChatRunning(chatId = state.activeChatId) {
   if (!chatId) return false;
   const rt = getChatRuntime(chatId);
@@ -1329,13 +1284,11 @@ function isChatRunning(chatId = state.activeChatId) {
   if (chatId === state.activeChatId && (state.turns || []).some((t) => t.status === 'streaming')) return true;
   return false;
 }
-
 function isChatQueuedForSlot(chatId = state.activeChatId) {
   if (!chatId) return false;
   const rt = getChatRuntime(chatId);
   return Boolean(rt && rt.phase === 'queued');
 }
-
 function formatTokCompact(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '0';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -1343,7 +1296,6 @@ function formatTokCompact(n) {
   if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
   return String(Math.round(n));
 }
-
 function formatRatePer1M(v) {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return '?';
   if (v === 0) return '0';
@@ -1351,7 +1303,6 @@ function formatRatePer1M(v) {
   if (v < 1) return v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return v.toFixed(2).replace(/\.00$/, '');
 }
-
 function formatModelPricePair(m) {
   if (!m) return { text: '', isFree: false, title: '' };
   if (m.is_free) {
@@ -1372,11 +1323,9 @@ function formatModelPricePair(m) {
   }
   return { text: '', isFree: false, title: '' };
 }
-
 function getFavoriteModelSet() {
   return new Set(Array.isArray(state.settings?.favorite_models) ? state.settings.favorite_models : []);
 }
-
 async function toggleFavoriteModel(modelId) {
   if (!modelId) return;
   const favs = new Set(getFavoriteModelSet());
@@ -1396,7 +1345,6 @@ async function toggleFavoriteModel(modelId) {
     setBanner(`Could not save favorite model: ${err.message}`);
   }
 }
-
 function setOrPickerOpen(open) {
   state.orPickerOpen = Boolean(open);
   if (els.orModelPickerPanel) {
@@ -1409,7 +1357,6 @@ function setOrPickerOpen(open) {
     setTimeout(() => els.orPickerSearch?.focus(), 0);
   }
 }
-
 function persistDefaultProviderAndModel(provider, model = null) {
   if (!provider) return;
   const patch = { default_provider: provider, ...(model ? { default_model: model } : {}) };
@@ -1418,7 +1365,6 @@ function persistDefaultProviderAndModel(provider, model = null) {
     .then((d) => { if (d?.settings) state.settings = d.settings; })
     .catch(() => {});
 }
-
 async function selectOpenRouterModel(nextModel) {
   setOrPickerOpen(false);
   if (!nextModel) return;
@@ -1432,12 +1378,11 @@ async function selectOpenRouterModel(nextModel) {
   });
   await syncActiveChat();
 }
-
 function computeTurnUsageStats(turn) {
   if (!turn || turn.status === 'streaming') return null;
   const prov = String(turn.provider || turn.metrics?.provider || '').toLowerCase();
   if (!prov) return null;
-  const isCloud = prov === 'openrouter';
+  const isCloud = prov === 'openrouter' || prov === 'vool_cloud';
   const m = turn.metrics || null;
   if (!m) return null;
   const inTok = typeof m.prompt_eval_count === 'number' && Number.isFinite(m.prompt_eval_count) ? m.prompt_eval_count : null;
@@ -1464,7 +1409,9 @@ function computeTurnUsageStats(turn) {
       modelMeta.pricing_completion_per_1m != null &&
       inTok !== null
     ) {
-      costUsd = (inTok / 1e6) * modelMeta.pricing_prompt_per_1m + ((outTok || 0) / 1e6) * modelMeta.pricing_completion_per_1m;
+      const uncachedIn = Math.max(0, inTok - cachedTok);
+      const cacheRate = modelMeta.pricing_cache_read_per_1m ?? modelMeta.pricing_prompt_per_1m * 0.1;
+      costUsd = (uncachedIn / 1e6) * modelMeta.pricing_prompt_per_1m + (cachedTok / 1e6) * cacheRate + ((outTok || 0) / 1e6) * modelMeta.pricing_completion_per_1m;
       costEstimated = true;
     }
   }
@@ -1485,12 +1432,10 @@ function computeTurnUsageStats(turn) {
     isFree: isCloud ? Boolean(modelMeta?.is_free && (costUsd === 0 || costUsd === null)) : true,
   };
 }
-
 function computeTurnCloudStats(turn) {
   const s = computeTurnUsageStats(turn);
   return s && s.isCloud ? s : null;
 }
-
 function isMixedModelChatTurns(turns = state.turns) {
   const keys = new Set();
   for (const t of turns || []) {
@@ -1500,7 +1445,6 @@ function isMixedModelChatTurns(turns = state.turns) {
   }
   return false;
 }
-
 function classifyModelFamilyForMeter(s) {
   if (!s.isCloud) return { key: 'local', label: 'Local', color: '#22c55e', path: 'M4 3h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 3v4h4V6H6z' };
   const id = `${s.modelId || ''} ${s.shortModel || ''}`.toLowerCase();
@@ -1515,7 +1459,6 @@ function classifyModelFamilyForMeter(s) {
   if (/x-ai|grok/.test(id)) return { key: 'xai', label: 'Grok', color: '#e2e8f0', path: 'M3 3h3.2L8 6.2 9.8 3H13L9.6 8l3.6 5H10L8 9.8 6 13H2.8L6.4 8 3 3z' };
   return { key: s.shortModel || 'cloud', label: (s.shortModel || 'Cloud').slice(0, 10), color: '#f59e0b', path: 'M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2z' };
 }
-
 function buildModelFamilyLogoEl(fam) {
   if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
     const ns = 'http://www.w3.org/2000/svg';
@@ -1534,10 +1477,9 @@ function buildModelFamilyLogoEl(fam) {
   }
   return makeEl('span', { className: 'meter-fam-dot' }, '');
 }
-
 function renderCloudChatMeter() {
   if (!els.cloudChatMeter) return;
-  const isCloudActive = activeProvider() === 'openrouter';
+  const isCloudActive = activeProvider() === 'openrouter' || activeProvider() === 'vool_cloud';
   const usageTurns = (state.turns || []).map((t) => computeTurnUsageStats(t)).filter(Boolean);
   if (!isCloudActive && usageTurns.length === 0) {
     els.cloudChatMeter.classList.add('hidden');
@@ -1546,13 +1488,17 @@ function renderCloudChatMeter() {
   }
   els.cloudChatMeter.classList.remove('hidden');
   els.cloudChatMeter.textContent = '';
-
+  const hasVcTurns = usageTurns.some((s) => s.provider === 'vool_cloud');
+  const hasOrTurns = usageTurns.some((s) => s.provider === 'openrouter');
+  const isVoolSparkMeter = (activeProvider() === 'vool_cloud' && !hasOrTurns) || (hasVcTurns && !hasOrTurns);
   if (usageTurns.length === 0) {
-    els.cloudChatMeter.textContent = 'Cloud chat: 0 tok · $0.00';
-    els.cloudChatMeter.title = 'Cloud usage meter (tokens, cache hit rate, and billed USD cost for this chat)';
+    els.cloudChatMeter.textContent = activeProvider() === 'vool_cloud' ? 'Cloud chat: 0 tok · VOOL Spark' : 'Cloud chat: 0 tok · $0.00';
+    els.cloudChatMeter.title =
+      activeProvider() === 'vool_cloud'
+        ? 'Cloud usage meter (tokens, cache hit rate, and VOOL Spark credits for this chat)'
+        : 'Cloud usage meter (tokens, cache hit rate, and billed USD cost for this chat)';
     return;
   }
-
   let totalIn = 0;
   let totalCached = 0;
   let totalOut = 0;
@@ -1626,9 +1572,13 @@ function renderCloudChatMeter() {
   );
   if (cloudCount === 0) {
     els.cloudChatMeter.appendChild(makeEl('span', { className: 'cloud-chat-meter-cost' }, '· Local ($0.00)'));
-  } else {
-    const costStr = hasCloudCost ? `${anyEstimated ? '~' : ''}${formatUsdMeter(totalCloudCost)}` : '$0.00';
+  } else if (hasCloudCost) {
+    const costStr = `${anyEstimated ? '~' : ''}${formatUsdMeter(totalCloudCost)}`;
     els.cloudChatMeter.appendChild(makeEl('span', { className: 'cloud-chat-meter-cost' }, `· Chat total: ${costStr}`));
+  } else {
+    els.cloudChatMeter.appendChild(
+      makeEl('span', { className: 'cloud-chat-meter-cost' }, isVoolSparkMeter ? '· VOOL Spark' : '· Chat total: $0.00'),
+    );
   }
   if (byFamily.size > 1) {
     const fams = Array.from(byFamily.values()).sort((a, b) => b.inTok - a.inTok);
@@ -1636,7 +1586,8 @@ function renderCloudChatMeter() {
     for (const f of shown) {
       const fPct = f.inTok > 0 ? Math.min(100, Math.round((f.cachedTok / f.inTok) * 100)) : 0;
       const chip = makeEl('span', { className: 'meter-family-chip' });
-      chip.title = `${f.label} (${f.count} turn${f.count === 1 ? '' : 's'}): ${f.inTok.toLocaleString()} in (${fPct}% cached) · ${f.outTok.toLocaleString()} out${f.isCloud && f.hasCost ? ` · $${f.costUsd.toFixed(4)}` : ' · $0.00'}`;
+      const fCostNote = f.isCloud ? (f.hasCost ? ` · $${f.costUsd.toFixed(4)}` : isVoolSparkMeter ? ' · VOOL Spark' : ' · $0.00') : ' · $0.00';
+      chip.title = `${f.label} (${f.count} turn${f.count === 1 ? '' : 's'}): ${f.inTok.toLocaleString()} in (${fPct}% cached) · ${f.outTok.toLocaleString()} out${fCostNote}`;
       chip.appendChild(buildModelFamilyLogoEl(f));
       chip.appendChild(makeEl('span', {}, `${f.label} ${formatTokCompact(f.inTok)} · ${fPct}%`));
       els.cloudChatMeter.appendChild(chip);
@@ -1669,11 +1620,9 @@ function renderCloudChatMeter() {
   }
   els.cloudChatMeter.title = titleLines.join('\n');
 }
-
 function renderOpenRouterPicker(allChatModels, current, activeBusy) {
   if (!els.orModelPickerWrap || !els.orPickerList) return;
   if (els.orModelPickerBtn) els.orModelPickerBtn.disabled = activeBusy;
-
   const curInfo = allChatModels.find((m) => m.name === current) || null;
   if (els.orPickerBtnLabel) {
     if (curInfo) {
@@ -1694,7 +1643,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
     els.orPickerBtnPrice.className = `or-price-pill${p.isFree ? ' is-free' : ''}`;
     els.orPickerBtnPrice.title = p.title;
   }
-
   const q = state.orPickerSearch.trim().toLowerCase();
   const favSet = getFavoriteModelSet();
   const filtered = allChatModels.filter((m) => {
@@ -1709,13 +1657,11 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
       String(m.maker_slug || '').toLowerCase().includes(q)
     );
   });
-
   if (els.orPickerCount) {
     els.orPickerCount.textContent = q
       ? `${filtered.length} / ${allChatModels.length}`
       : `${allChatModels.length} models`;
   }
-
   els.orPickerList.textContent = '';
   if (allChatModels.length === 0) {
     els.orPickerList.appendChild(
@@ -1733,11 +1679,9 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
     els.orPickerList.appendChild(makeEl('div', { className: 'or-picker-empty' }, `No models match "${state.orPickerSearch.trim()}".`));
     return;
   }
-
   const buildModelRow = (m, { showMakerSub = false } = {}) => {
     const row = makeEl('div', { className: `or-picker-row${m.name === current ? ' is-selected' : ''}` });
     row.dataset.modelId = m.name;
-
     const isFav = favSet.has(m.name);
     const starBtn = makeEl(
       'button',
@@ -1756,7 +1700,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
       e.stopPropagation();
       toggleFavoriteModel(m.name);
     });
-
     const pickBtn = makeEl('button', { type: 'button', className: 'or-model-pick-btn' });
     pickBtn.dataset.orModelPick = m.name;
     const nameCol = makeEl('div', { className: 'or-model-name-col' });
@@ -1766,7 +1709,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
       const tag = m.is_stealth_or_trial ? `${m.maker} · trial/stealth` : m.maker;
       nameCol.appendChild(makeEl('span', { className: 'or-model-sub' }, tag));
     }
-
     const metaCol = makeEl('div', { className: 'or-model-meta-col' });
     if (m.context_length) {
       const k = Math.round(m.context_length / 1024);
@@ -1779,11 +1721,9 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
     }
     pickBtn.append(nameCol, metaCol);
     pickBtn.addEventListener('click', () => selectOpenRouterModel(m.name));
-
     row.append(starBtn, pickBtn);
     return row;
   };
-
   const buildFolder = ({ key, title, list, featured = false, showMakerSub = false, emptyHint = null }) => {
     const det = document.createElement('details');
     det.className = `or-picker-group${featured ? ' is-featured' : ''}`;
@@ -1812,8 +1752,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
     det.appendChild(body);
     els.orPickerList.appendChild(det);
   };
-
-  // 1. Free & Trial (ALL free, :free, $0/$0, stealth & trial models across ALL providers) — FIRST!
   const freeModels = filtered
     .filter((m) => m.is_free)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1827,8 +1765,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
       emptyHint: 'No free or trial models currently reported by OpenRouter.',
     });
   }
-
-  // 2. Favorites (user-starred models persisted in SQLite) — SECOND!
   const favModels = filtered
     .filter((m) => favSet.has(m.name))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1842,8 +1778,6 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
       emptyHint: 'Click ☆ next to any model below to pin it in Favorites.',
     });
   }
-
-  // 3. Alphabetical Family Folders (folded by default!)
   const byMaker = new Map();
   for (const m of filtered) {
     const maker = m.maker || 'Other';
@@ -1862,14 +1796,14 @@ function renderOpenRouterPicker(allChatModels, current, activeBusy) {
     });
   }
 }
-
 function renderModelSelector() {
   const prov = activeProvider();
+  const isHybridChat = state.activeChat?.routing_mode === 'vool_hybrid';
   const activeBusy = isChatRunning(state.activeChatId);
-  els.providerSelect.value = prov;
+  els.providerSelect.value = isHybridChat ? 'vool_hybrid' : prov;
   els.providerSelect.disabled = activeBusy;
   updateProviderStatusPill();
-
+  renderVoolCloudFuelPill();
   const isCloud = prov === 'openrouter';
   syncCloudBannerVisibility();
   els.modelSelect.classList.toggle('hidden', isCloud);
@@ -1879,10 +1813,8 @@ function renderModelSelector() {
   if (!isCloud && state.orPickerOpen) {
     setOrPickerOpen(false);
   }
-
   const allChatModels = (state.providerModels[prov] || []).filter((m) => !m.is_embedding);
   els.modelSelect.textContent = '';
-
   if (allChatModels.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
@@ -1905,13 +1837,10 @@ function renderModelSelector() {
     renderStatusBar();
     return;
   }
-
   els.modelSelect.disabled = activeBusy;
   const current = state.activeChat?.selected_model || '';
   let hasCurrent = false;
-
   if (isCloud) {
-    // Keep hidden <select id="model-select"> synced with alphabetical maker <optgroup>s for compatibility
     const byMaker = new Map();
     for (const m of allChatModels) {
       const maker = m.maker || 'Other';
@@ -1941,7 +1870,7 @@ function renderModelSelector() {
     for (const m of allChatModels) {
       const opt = document.createElement('option');
       opt.value = m.name;
-      opt.textContent = m.ram_fit_warning ? `${m.name} — ⚠ ${m.ram_fit_warning}` : m.name;
+      opt.textContent = prov === 'vool_cloud' ? (m.display_name || m.name) : m.ram_fit_warning ? `${m.name} — ⚠ ${m.ram_fit_warning}` : m.name;
       if (m.name === current) {
         opt.selected = true;
         hasCurrent = true;
@@ -1949,11 +1878,10 @@ function renderModelSelector() {
       els.modelSelect.appendChild(opt);
     }
   }
-
   if (current && !hasCurrent) {
     const missing = document.createElement('option');
     missing.value = current;
-    missing.textContent = `${current} (unavailable on ${prov})`;
+    missing.textContent = prov === 'vool_cloud' && current === 'vool/auto' ? 'VOOL Mind (Auto — Legacy Alias)' : `${current} (unavailable on ${prov})`;
     missing.selected = true;
     els.modelSelect.prepend(missing);
   }
@@ -1961,7 +1889,6 @@ function renderModelSelector() {
   renderCloudChatMeter();
   renderStatusBar();
 }
-
 function renderToolsHeader() {
   if (!state.milestoneBEnabled) {
     els.toolsControls.classList.add('hidden');
@@ -1970,21 +1897,20 @@ function renderToolsHeader() {
   }
   els.toolsControls.classList.remove('hidden');
   els.railMemoryBtn.classList.remove('hidden');
-
   const toolsEnabled = Boolean(state.activeChat?.tools_enabled);
   const webGlobalOn = state.settings?.web_access_enabled !== false;
   const webEnabled = Boolean(state.activeChat?.web_enabled !== false && webGlobalOn);
-  const isCloud = activeProvider() === 'openrouter';
-
+  const prov = activeProvider();
+  const isOr = prov === 'openrouter';
+  const isVc = prov === 'vool_cloud';
+  const isLocalOpenAi = prov === 'local_openai';
   const activeBusy = isChatRunning(state.activeChatId);
   els.toolsToggle.checked = toolsEnabled;
   els.toolsToggle.disabled = activeBusy;
-
   els.webToggleChip.classList.toggle('hidden', !toolsEnabled);
   els.webToggle.checked = webEnabled;
   els.webToggle.disabled = activeBusy || !webGlobalOn;
   syncThinkModeButton(state.settings?.think_mode);
-
   if (toolsEnabled) {
     els.workspacePill.classList.remove('hidden');
     const root = state.activeChat?.workspace_root;
@@ -2003,39 +1929,43 @@ function renderToolsHeader() {
       els.workspacePill.title = 'Choose a chat workspace folder before file/terminal operations';
       applyGitBadgeElement(els.workspaceGitPill, null);
     }
-    els.composerHint.textContent = isCloud
-      ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave ${HOST_DEVICE_NOUN} · No hidden inference`
-      : `Local Ollama · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`;
+    els.composerHint.textContent = isVc
+      ? `VOOL Spark · VOOL Mind (${webEnabled ? 'tools + web' : 'local tools'}) · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : isOr
+        ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave ${HOST_DEVICE_NOUN} · No hidden inference`
+        : isLocalOpenAi
+          ? `Local Server (${state.localOpenAiUrl}) · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`
+          : `Local Ollama · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`;
   } else {
     els.workspacePill.classList.add('hidden');
     applyGitBadgeElement(els.workspaceGitPill, null);
-    els.composerHint.textContent = isCloud
-      ? `OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave ${HOST_DEVICE_NOUN} · No hidden inference`
-      : 'Ordinary chat (0 tool schemas) · Single-model local Ollama · No hidden inference';
+    els.composerHint.textContent = isVc
+      ? `VOOL Spark · VOOL Mind chat · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : isOr
+        ? `OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave ${HOST_DEVICE_NOUN} · No hidden inference`
+        : isLocalOpenAi
+          ? `Ordinary chat (0 tool schemas) · Local Server (${state.localOpenAiUrl}) · No hidden inference`
+          : 'Ordinary chat (0 tool schemas) · Single-model local Ollama · No hidden inference';
   }
   renderStatusBar();
 }
-
 function getChatQueue(chatId = state.activeChatId) {
   if (!chatId) return [];
   if (!Array.isArray(state.queueByChat[chatId])) state.queueByChat[chatId] = [];
   return state.queueByChat[chatId];
 }
-
 function hasPendingApprovalOwner() {
   const hasPendingPlan = (state.pendingPlans || []).some((p) => p.status === 'pending' || p.status === 'executing');
   const hasWaitingTurn = (state.turns || []).some((t) => t.status === 'waiting_approval');
   const phase = state.activeOwner?.phase;
   return Boolean(hasPendingPlan || hasWaitingTurn || phase === 'waiting_approval' || phase === 'executing_effect');
 }
-
 function hasPausedContinuationOwner() {
   return Boolean(
     (state.turns || []).some((t) => t.status === 'needs_continuation') ||
       state.activeOwner?.phase === 'needs_continuation',
   );
 }
-
 function isChatOwnerActive(chatId = state.activeChatId) {
   if (!chatId) return false;
   if (chatId === state.activeChatId) {
@@ -2049,7 +1979,6 @@ function isChatOwnerActive(chatId = state.activeChatId) {
   const rt = getChatRuntime(chatId);
   return Boolean(rt && ['streaming', 'executing_effect', 'waiting_approval', 'needs_continuation', 'queued'].includes(rt.phase));
 }
-
 function queuedAttachmentIdSet(chatId = state.activeChatId) {
   const set = new Set();
   for (const item of getChatQueue(chatId)) {
@@ -2057,12 +1986,10 @@ function queuedAttachmentIdSet(chatId = state.activeChatId) {
   }
   return set;
 }
-
 function getUnqueuedPendingAttachments(chatId = state.activeChatId) {
   const owned = queuedAttachmentIdSet(chatId);
   return (state.pendingAttachments || []).filter((a) => !owned.has(a.id));
 }
-
 function renderDispatchQueue() {
   const bar = els.dispatchQueueBar;
   const chatId = state.activeChatId;
@@ -2070,7 +1997,6 @@ function renderDispatchQueue() {
   const running = isChatRunning(chatId);
   const queuedForSlot = isChatQueuedForSlot(chatId);
   const rt = getChatRuntime(chatId);
-
   if (els.slotQueueNotice) {
     if (chatId && queuedForSlot && !running && queue.length === 0) {
       const pos = rt?.global_queue_position || 1;
@@ -2084,7 +2010,6 @@ function renderDispatchQueue() {
       els.slotQueueNotice.classList.add('hidden');
     }
   }
-
   if (!bar) return;
   bar.textContent = '';
   if (!chatId || queue.length === 0) {
@@ -2095,7 +2020,6 @@ function renderDispatchQueue() {
   const isPaused = Boolean(state.queuePausedByChat[chatId]);
   const waitingApproval = hasPendingApprovalOwner();
   const ownerActive = isChatOwnerActive(chatId);
-
   const head = makeEl('div', { className: 'dispatch-queue-head' });
   const titleText =
     waitingApproval && !running
@@ -2117,7 +2041,6 @@ function renderDispatchQueue() {
       titleText,
     ),
   );
-
   const headActions = makeEl('div', { className: 'dispatch-queue-head-actions' });
   if (waitingApproval && !running) {
     const cancelPendingBtn = makeEl(
@@ -2161,18 +2084,15 @@ function renderDispatchQueue() {
       if (pendingSyncs.length) await Promise.allSettled(pendingSyncs);
       await api(`/api/chats/${encodeURIComponent(chatId)}/queue`, { method: 'DELETE' });
     } catch {
-      // ignore offline/transient queue sync errors
     }
   });
   headActions.appendChild(clearBtn);
   head.appendChild(headActions);
   bar.appendChild(head);
-
   const list = makeEl('div', { className: 'dispatch-queue-list' });
   queue.forEach((item, idx) => {
     const row = makeEl('div', { className: 'dispatch-queue-item' });
     row.dataset.queueItemId = item.id;
-
     const body = makeEl('div', { className: 'dispatch-queue-item-body' });
     body.appendChild(makeEl('span', { className: 'dispatch-queue-idx' }, `#${idx + 1}`));
     body.appendChild(makeEl('span', { className: 'dispatch-queue-text', title: item.text }, item.text || '(attachment only)'));
@@ -2185,7 +2105,6 @@ function renderDispatchQueue() {
         ),
       );
     }
-
     const actions = makeEl('div', { className: 'dispatch-queue-item-actions' });
     if ((running || waitingApproval || hasPausedContinuationOwner()) && !state.stopAndSendInFlight) {
       const interruptBtn = makeEl(
@@ -2235,10 +2154,8 @@ function renderDispatchQueue() {
           method: 'DELETE',
         });
       } catch {
-        // ignore
       }
     });
-
     const rmBtn = makeEl(
       'button',
       { type: 'button', className: 'btn-sm', 'aria-label': `Remove queued message #${idx + 1}` },
@@ -2260,28 +2177,33 @@ function renderDispatchQueue() {
           method: 'DELETE',
         });
       } catch {
-        // ignore
       }
     });
-
     actions.append(editBtn, rmBtn);
     row.append(body, actions);
     list.appendChild(row);
   });
   bar.appendChild(list);
 }
-
 function renderPendingAttachments() {
   const list = getUnqueuedPendingAttachments();
+  const uploadingCount = Math.max(0, Number(state.uploadsInFlight || 0));
   els.pendingAttachments.textContent = '';
-  if (!list.length) {
+  if (!list.length && uploadingCount === 0) {
     els.pendingAttachments.classList.add('hidden');
     return;
   }
   els.pendingAttachments.classList.remove('hidden');
+  if (uploadingCount > 0) {
+    const upChip = makeEl(
+      'div',
+      { className: 'att-chip att-warn', attrs: { 'data-uploading': 'true', role: 'status' } },
+      uploadingCount > 1 ? `Uploading ${uploadingCount} files…` : 'Uploading file…',
+    );
+    els.pendingAttachments.appendChild(upChip);
+  }
   const mInfo = currentModelInfo();
   const supportsVision = Boolean(mInfo?.supports_vision);
-
   for (const att of list) {
     const chip = document.createElement('div');
     const isVisionBlocked = att.kind === 'image' && !supportsVision;
@@ -2289,7 +2211,6 @@ function renderPendingAttachments() {
     const isWarn = att.status === 'warning' || att.truncated;
     chip.className = `att-chip${isErr ? ' att-error' : isWarn ? ' att-warn' : ''}`;
     chip.dataset.attachmentId = att.id;
-
     const label = document.createElement('span');
     let detail = formatBytes(att.size_bytes);
     if (isVisionBlocked) detail += ' · model lacks vision';
@@ -2298,7 +2219,6 @@ function renderPendingAttachments() {
     else if (att.kind === 'pdf') detail += ` · ${att.page_count ?? '?'}p, ${att.extracted_chars} chars${att.truncated ? ' (trimmed)' : ''}`;
     else detail += ` · ${att.extracted_chars} chars${att.truncated ? ' (trimmed)' : ''}`;
     label.textContent = `${att.filename} (${detail})`;
-
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'att-remove';
@@ -2310,13 +2230,11 @@ function renderPendingAttachments() {
       });
       await syncActiveChat();
     });
-
     chip.appendChild(label);
     chip.appendChild(rm);
     els.pendingAttachments.appendChild(chip);
   }
 }
-
 async function toggleArchiveChat(chatId, archived) {
   if (!chatId) return;
   try {
@@ -2342,26 +2260,20 @@ async function toggleArchiveChat(chatId, archived) {
     setBanner(`Failed to ${archived ? 'archive' : 'restore'} chat: ${err.message}`);
   }
 }
-
 function renderExplorer() {
   const q = state.explorerFilter.trim().toLowerCase();
-
-  // 1. Sessions (active + collapsed Archived drawer)
   const filteredChats = state.chats.filter(
     (c) => !q || (c.title || '').toLowerCase().includes(q) || (c.selected_model || '').toLowerCase().includes(q),
   );
   const activeChats = filteredChats.filter((c) => !c.archived);
   const archivedChats = filteredChats.filter((c) => Boolean(c.archived));
-
   els.sessionsCount.textContent = String(activeChats.length);
   els.chatList.textContent = '';
-
   const buildChatItemRow = (chat, { isArchived = false } = {}) => {
     const row = document.createElement('div');
     row.className = `chat-item${chat.id === state.activeChatId ? ' active' : ''}${isArchived ? ' is-archived' : ''}`;
     row.dataset.chatId = chat.id;
     row.dataset.archived = isArchived ? '1' : '0';
-
     const mainBtn = document.createElement('button');
     mainBtn.type = 'button';
     mainBtn.className = 'chat-item-main';
@@ -2380,15 +2292,12 @@ function renderExplorer() {
         openRenameDialog(chat, mainBtn);
       }
     });
-
     const headRow = document.createElement('div');
     headRow.className = 'chat-item-head';
-
     const title = document.createElement('span');
     title.className = 'chat-item-title';
     title.textContent = chat.title || 'New chat';
     headRow.appendChild(title);
-
     const rt = getChatRuntime(chat.id);
     let badgeText = '';
     let badgeClass = '';
@@ -2422,7 +2331,6 @@ function renderExplorer() {
       badge.dataset.chatStatus = badgeClass.replace(/^is-/, '');
       headRow.appendChild(badge);
     }
-
     const sub = document.createElement('span');
     sub.className = 'chat-item-sub';
     const provTag = chat.provider === 'openrouter' ? 'cloud · ' : '';
@@ -2431,13 +2339,10 @@ function renderExplorer() {
         ? ` · +${rt.queued_count}q`
         : '';
     sub.textContent = `${provTag}${chat.selected_model || 'No model'}${chat.tools_enabled ? ' · tools' : ''}${qExtra}`;
-
     mainBtn.appendChild(headRow);
     mainBtn.appendChild(sub);
-
     const actions = document.createElement('div');
     actions.className = 'chat-item-actions';
-
     const archiveBtn = document.createElement('button');
     archiveBtn.type = 'button';
     archiveBtn.className = 'icon-btn';
@@ -2449,7 +2354,6 @@ function renderExplorer() {
       e.stopPropagation();
       toggleArchiveChat(chat.id, !isArchived);
     });
-
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
     renameBtn.className = 'icon-btn';
@@ -2460,7 +2364,6 @@ function renderExplorer() {
       e.stopPropagation();
       openRenameDialog(chat, renameBtn);
     });
-
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'icon-btn';
@@ -2471,20 +2374,16 @@ function renderExplorer() {
       e.stopPropagation();
       openDeleteDialog(chat);
     });
-
     actions.appendChild(archiveBtn);
     actions.appendChild(renameBtn);
     actions.appendChild(delBtn);
-
     row.appendChild(mainBtn);
     row.appendChild(actions);
     return row;
   };
-
   for (const chat of activeChats) {
     els.chatList.appendChild(buildChatItemRow(chat, { isArchived: false }));
   }
-
   if (els.archivedChatsDetails && els.archivedChatList && els.archivedCount) {
     els.archivedCount.textContent = String(archivedChats.length);
     els.archivedChatList.textContent = '';
@@ -2496,14 +2395,11 @@ function renderExplorer() {
       els.archivedChatList.appendChild(buildChatItemRow(chat, { isArchived: true }));
     }
   }
-
-  // 2. Live Workspace Files (collapsed by default so Downloads/projects don't spam Sessions)
   const tree = state.workspaceTree || { bound: false, exists: false, entries: [] };
-  const baseName = tree.workspace_root ? tree.workspace_root.split('/').filter(Boolean).pop() : null;
+  const baseName = tree.workspace_root ? tree.workspace_root.split(/[\\/]+/).filter(Boolean).pop() : null;
   const expGit = formatWorkspaceGitBadgeInfo(tree.git_status || state.workspaceGitStatus);
   els.expWsLabel.textContent = baseName ? `WS · ${baseName}${expGit ? ` · ${expGit.text}` : ''}` : 'Workspace';
   els.explorerFilesList.textContent = '';
-
   const fileEntries = (tree.entries || []).filter((e) => !q || e.relative_path.toLowerCase().includes(q));
   if (els.expWsCount) {
     const totalCount = tree.total_top_level || fileEntries.length;
@@ -2542,8 +2438,6 @@ function renderExplorer() {
       });
       return btn;
     };
-
-    // Group top-level directories with their immediate children in collapsible <details> so huge subfolders never flood the sidebar
     const childrenByDir = new Map();
     const topEntries = [];
     for (const item of fileEntries) {
@@ -2556,15 +2450,12 @@ function renderExplorer() {
         childrenByDir.get(parentRel).push(item);
       }
     }
-
-    // If filtering matched nested files whose parent dir didn't match the query, include synthetic parent groups
     const seenTopPaths = new Set(topEntries.map((t) => t.relative_path));
     for (const parentRel of childrenByDir.keys()) {
       if (!seenTopPaths.has(parentRel)) {
         topEntries.push({ relative_path: parentRel, name: parentRel, kind: 'dir', depth: 0, child_count: childrenByDir.get(parentRel).length });
       }
     }
-
     for (const item of topEntries.slice(0, 60)) {
       if (item.kind === 'dir') {
         const kids = childrenByDir.get(item.relative_path) || [];
@@ -2613,8 +2504,6 @@ function renderExplorer() {
       els.explorerFilesList.appendChild(moreRoot);
     }
   }
-
-  // 3. Live Deletion Vault
   const recoverable = (state.deletions || []).filter((d) => !d.restored_at);
   els.vaultCount.textContent = String(recoverable.length);
   els.explorerVaultList.textContent = '';
@@ -2639,7 +2528,6 @@ function renderExplorer() {
     }
   }
 }
-
 async function refreshWorkspaceSideData() {
   const targetId = state.activeChatId;
   if (!targetId) return;
@@ -2657,10 +2545,8 @@ async function refreshWorkspaceSideData() {
     renderStatusBar();
     if (state.activeView === 'files') renderFilesWorkbench();
   } catch {
-    // non-fatal
   }
 }
-
 async function openFilePreview(relPath) {
   if (!state.activeChatId) return;
   state.selectedPreviewPath = relPath;
@@ -2677,25 +2563,19 @@ async function openFilePreview(relPath) {
   }
   renderFilesWorkbench();
 }
-
 function renderFilesWorkbench() {
   const wrap = els.filesWorkbenchContent;
   wrap.textContent = '';
-
-  // Left Card: Scoped Files + Workspace Path
   const leftCard = document.createElement('div');
   leftCard.className = 'fb-files-card';
-
   const wsHdr = document.createElement('div');
   wsHdr.className = 'fb-insp-title';
   wsHdr.textContent = 'Scoped Workspace Tree';
   leftCard.appendChild(wsHdr);
-
   const pathBox = document.createElement('div');
   pathBox.className = 'diag-box mono';
   pathBox.textContent = state.activeChat?.workspace_root || 'No workspace bound yet.';
   leftCard.appendChild(pathBox);
-
   const treeEntries = state.workspaceTree?.entries || [];
   if (!treeEntries.length) {
     const empty = document.createElement('p');
@@ -2725,11 +2605,8 @@ function renderFilesWorkbench() {
     }
     leftCard.appendChild(list);
   }
-
-  // Right Column: File Preview + Deletion Vault
   const rightCol = document.createElement('div');
   rightCol.className = 'settings-body';
-
   const prevCard = document.createElement('div');
   prevCard.className = 'fb-files-card';
   const prevTitle = document.createElement('div');
@@ -2738,7 +2615,6 @@ function renderFilesWorkbench() {
     ? `File Preview · ${state.selectedPreviewData.relative_path}`
     : 'File Preview';
   prevCard.appendChild(prevTitle);
-
   if (!state.selectedPreviewData) {
     const hint = document.createElement('p');
     hint.className = 'field-help';
@@ -2773,15 +2649,12 @@ function renderFilesWorkbench() {
     }
   }
   rightCol.appendChild(prevCard);
-
-  // Deletion Vault Card (with real one-click Named Restore!)
   const vaultCard = document.createElement('div');
   vaultCard.className = 'fb-files-card';
   const vHead = document.createElement('div');
   vHead.className = 'fb-insp-title';
   vHead.textContent = `Recovery Deletion Vault (${state.deletions.length} record${state.deletions.length === 1 ? '' : 's'})`;
   vaultCard.appendChild(vHead);
-
   if (!state.deletions.length) {
     vaultCard.appendChild(makeEl('p', { className: 'field-help' }, 'No governed deletions recorded in this workspace.'));
   } else {
@@ -2789,14 +2662,12 @@ function renderFilesWorkbench() {
       const row = document.createElement('div');
       row.className = 'fb-vault-row';
       row.dataset.deletionId = d.id;
-
       const info = document.createElement('div');
       info.className = 'mono wrap-anywhere';
       info.textContent = `${d.relative_path} · ${formatBytes(d.size_bytes)} · sha256:${d.sha256.slice(0, 12)} · ${
         d.restored_at ? 'restored' : 'recoverable'
       }`;
       row.appendChild(info);
-
       if (!d.restored_at) {
         const restBtn = document.createElement('button');
         restBtn.type = 'button';
@@ -2825,11 +2696,9 @@ function renderFilesWorkbench() {
     }
   }
   rightCol.appendChild(vaultCard);
-
   wrap.appendChild(leftCard);
   wrap.appendChild(rightCol);
 }
-
 function makeEl(tag, props = {}, text = null) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -2844,14 +2713,12 @@ function makeEl(tag, props = {}, text = null) {
   if (text !== null) node.textContent = String(text);
   return node;
 }
-
 async function writeClipboardText(text) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // fall through
     }
   }
   const ta = document.createElement('textarea');
@@ -2864,7 +2731,6 @@ async function writeClipboardText(text) {
   if (!ok) throw new Error('Clipboard write rejected');
   return true;
 }
-
 function copyTextSafe(text, buttonEl) {
   const prev = buttonEl.textContent;
   writeClipboardText(text)
@@ -2877,7 +2743,6 @@ function copyTextSafe(text, buttonEl) {
       setTimeout(() => { buttonEl.textContent = prev; }, 1400);
     });
 }
-
 let copyAllFeedbackTimer = null;
 async function copyAllConversation() {
   if (!state.activeChatId || !els.copyAllBtn) return;
@@ -2914,18 +2779,15 @@ async function copyAllConversation() {
     btn.disabled = false;
   }
 }
-
 function autoResizeComposer() {
   els.composerInput.style.height = 'auto';
   els.composerInput.style.height = `${Math.min(els.composerInput.scrollHeight, 180)}px`;
 }
-
 function saveCurrentDraft() {
   if (!state.activeChatId) return;
   state.draftsByChat[state.activeChatId] = els.composerInput.value;
   saveDraftsToStorage();
 }
-
 function restoreDraftForChat(chatId) {
   const nextVal = chatId && Object.prototype.hasOwnProperty.call(state.draftsByChat, chatId)
     ? state.draftsByChat[chatId]
@@ -2933,9 +2795,12 @@ function restoreDraftForChat(chatId) {
   els.composerInput.value = nextVal;
   autoResizeComposer();
 }
-
 function describePlanStatus(plan, uiOverride = null) {
   const phase = uiOverride?.phase || plan.status || 'pending';
+  const decisionReceiptId =
+    plan?.result?.decision_receipt_id ||
+    uiOverride?.decisionReceiptId ||
+    (phase !== 'pending' && phase !== 'executing' && phase !== 'submitting' ? `rcpt_${plan.id}_${phase}` : '');
   if (phase === 'submitting') {
     const label =
       uiOverride?.decision === 'deny'
@@ -2966,6 +2831,7 @@ function describePlanStatus(plan, uiOverride = null) {
       badgeClass: ranWithErr ? 'plan-failed' : 'plan-committed',
       settled: true,
       inFlight: false,
+      decisionReceiptId,
     };
   }
   if (phase === 'executing') {
@@ -2986,6 +2852,7 @@ function describePlanStatus(plan, uiOverride = null) {
       badgeClass: 'plan-denied',
       settled: true,
       inFlight: false,
+      decisionReceiptId,
     };
   }
   if (phase === 'cancelled') {
@@ -3050,12 +2917,10 @@ function describePlanStatus(plan, uiOverride = null) {
   }
   return { phase: 'pending', shortOutcome: 'Pending', label: 'Pending decision', badgeClass: '', settled: false, inFlight: false };
 }
-
 function updatePlanCardInDom(planId, planObj, uiOverride = null) {
   const cards = document.querySelectorAll(`[data-plan-id="${CSS.escape(planId)}"]`);
   const info = describePlanStatus(planObj || { id: planId, status: uiOverride?.phase || 'pending' }, uiOverride);
   for (const card of cards) {
-    // Collapse live approval cards cleanly into expandable <details> as soon as they reach a terminal state
     if (info.settled && planObj && planObj.action && card.tagName !== 'DETAILS') {
       const collapsed = buildApprovalCard(planObj);
       card.replaceWith(collapsed);
@@ -3086,7 +2951,6 @@ function updatePlanCardInDom(planId, planObj, uiOverride = null) {
     }
   }
 }
-
 function formatTurnModelIdentity(turn) {
   const provider = turn?.provider || 'ollama';
   const provPrefix = provider === 'openrouter' ? 'OpenRouter · ' : '';
@@ -3102,7 +2966,6 @@ function formatTurnModelIdentity(turn) {
     typeof turn?.model_digest === 'string' && turn.model_digest.trim()
       ? `${turn.model_digest.trim().slice(0, 12)}…`
       : null;
-
   const headerText =
     repModel && reqModel && repModel !== reqModel
       ? `${provPrefix}${reqModel} (reported: ${repModel})`
@@ -3111,7 +2974,6 @@ function formatTurnModelIdentity(turn) {
         : reqModel
           ? `${provPrefix}${reqModel} (unreported)`
           : `${provPrefix}model unavailable (unreported)`;
-
   const menuModelText =
     repModel && reqModel && repModel !== reqModel
       ? `${repModel} (req: ${reqModel})`
@@ -3120,15 +2982,12 @@ function formatTurnModelIdentity(turn) {
         : reqModel
           ? `${reqModel} (unreported)`
           : 'unreported';
-
   const receiptText = `${provider} · requested: ${reqModel || 'unavailable'} · reported: ${repModel || 'unreported'} · digest: ${digestShort || 'unavailable'}`;
-
   const inspectorModelText = repModel
     ? reqModel && repModel !== reqModel
       ? `${provider} · ${repModel} (req: ${reqModel})`
       : `${provider} · ${repModel}`
     : `${provider} · ${reqModel || 'unavailable'} (unreported)`;
-
   return {
     provider,
     reqModel,
@@ -3140,7 +2999,6 @@ function formatTurnModelIdentity(turn) {
     inspectorModelText,
   };
 }
-
 function describeShellScopeBadge(rawScope) {
   if (rawScope === 'workspace_sandbox') {
     return { isSandbox: true, isWarnScope: false, badgeLabel: 'Workspace write sandbox' };
@@ -3150,15 +3008,11 @@ function describeShellScopeBadge(rawScope) {
   }
   return { isSandbox: false, isWarnScope: true, badgeLabel: 'SCOPE UNAVAILABLE (UNVERIFIED)' };
 }
-
 function buildCommandApprovalCard(plan, { compact = false } = {}) {
   const payload = plan.proposed_payload || {};
   const scopeInfo = describeShellScopeBadge(payload.execution_scope);
   const hasWarnings = Array.isArray(payload.warnings) && payload.warnings.length > 0;
   const st = describePlanStatus(plan, state.planUiState[plan.id]);
-
-  // Pending commands stay immediately visible and actionable; resolved command records use
-  // native expandable <details> (compact in Everyday/Detailed, expanded full audit in Forensic).
   if (st.settled) {
     const det = document.createElement('details');
     det.className = `command-card approval-record-disclosure plan-settled${hasWarnings || scopeInfo.isWarnScope ? ' command-warn' : ''}`;
@@ -3166,7 +3020,6 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
     det.dataset.action = 'shell_run';
     det.dataset.planStatus = st.phase;
     if (state.disclosure === 'forensic') det.open = true;
-
     const sum = document.createElement('summary');
     sum.className = 'approval-record-summary';
     const cmdSnippet = String(payload.command || '').replace(/\s+/g, ' ').trim().slice(0, 64);
@@ -3176,7 +3029,6 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
       makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
     );
     det.appendChild(sum);
-
     const body = makeEl('div', { className: 'approval-record-body' });
     const badges = makeEl('div', { className: 'command-card-badges' });
     badges.append(
@@ -3218,20 +3070,17 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
     det.appendChild(body);
     return det;
   }
-
   const card = document.createElement('div');
   card.className = `command-card${hasWarnings || scopeInfo.isWarnScope ? ' command-warn' : ''}${st.inFlight ? ' plan-inflight' : ''}`;
   card.dataset.planId = plan.id;
   card.dataset.action = 'shell_run';
   card.dataset.planStatus = st.phase;
-
   const hdr = document.createElement('div');
   hdr.className = 'command-card-header';
   const title = document.createElement('strong');
   title.textContent = payload.is_local_git ? 'Governed local Git command' : 'Governed terminal command';
   const badges = document.createElement('div');
   badges.className = 'command-card-badges';
-
   const statusBadge = makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label);
   const shellBadge = makeEl('span', { className: 'scope-badge' }, payload.shell || 'system shell');
   const cwdBadge = makeEl(
@@ -3249,25 +3098,20 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
   );
   badges.append(statusBadge, shellBadge, cwdBadge, scopeBadge);
   hdr.append(title, badges);
-
   const pre = document.createElement('pre');
   pre.className = 'command-pre';
   const code = document.createElement('code');
   code.textContent = payload.command || '';
   pre.appendChild(code);
-
   card.append(hdr, pre);
-
   if (hasWarnings) {
     card.appendChild(makeEl('div', { className: 'command-warnings' }, `Warnings: ${payload.warnings.join(' · ')}`));
   }
   if (!compact && payload.scope_disclosure) {
     card.appendChild(makeEl('div', { className: 'command-disclosure' }, payload.scope_disclosure));
   }
-
   const actions = document.createElement('div');
   actions.className = 'approval-actions';
-
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
   copyBtn.className = 'btn-sm';
@@ -3275,11 +3119,9 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
   copyBtn.textContent = 'Copy';
   copyBtn.addEventListener('click', () => copyTextSafe(payload.command || '', copyBtn));
   actions.appendChild(copyBtn);
-
   if (scopeInfo.isSandbox || payload.execution_scope === 'host_unconfined') {
     const runDecision = scopeInfo.isSandbox ? 'allow_once' : 'allow_unconfined_once';
     const preferSandboxGrant = Boolean(scopeInfo.isSandbox && payload.scoped_grant_sandbox_eligible);
-
     if (preferSandboxGrant) {
       const chatSbBtn = document.createElement('button');
       chatSbBtn.type = 'button';
@@ -3294,7 +3136,6 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
       );
       actions.appendChild(chatSbBtn);
     }
-
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
     runBtn.className = scopeInfo.isSandbox
@@ -3307,7 +3148,6 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
     runBtn.disabled = isChatRunning(state.activeChatId) || st.inFlight;
     runBtn.addEventListener('click', () => resolveApproval(plan.id, runDecision));
     actions.appendChild(runBtn);
-
     if (!scopeInfo.isSandbox && payload.scoped_grant_command) {
       const chatCmdBtn = document.createElement('button');
       chatCmdBtn.type = 'button';
@@ -3323,7 +3163,6 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
       actions.appendChild(chatCmdBtn);
     }
   }
-
   const denyBtn = document.createElement('button');
   denyBtn.type = 'button';
   denyBtn.className = 'btn-danger-sm';
@@ -3332,26 +3171,23 @@ function buildCommandApprovalCard(plan, { compact = false } = {}) {
   denyBtn.disabled = isChatRunning(state.activeChatId) || st.inFlight;
   denyBtn.addEventListener('click', () => resolveApproval(plan.id, 'deny'));
   actions.appendChild(denyBtn);
-
   card.appendChild(actions);
   return card;
 }
-
 function buildExtensionApprovalCard(plan, opts = {}) {
   const payload = plan.proposed_payload || {};
   const st = describePlanStatus(plan, state.planUiState[plan.id]);
   const extLabel = `${payload.extension_id || 'extension'} v${payload.extension_version || '0.0.0'}`;
   const toolLabel = payload.server_tool_name || payload.canonical_tool_name || 'tool';
   const argsJson = JSON.stringify(payload.arguments_redacted || payload.arguments || {}, null, 2);
-
   if (st.settled) {
     const det = document.createElement('details');
     det.className = 'approval-card approval-record-disclosure plan-settled';
     det.dataset.planId = plan.id;
     det.dataset.action = 'ext_mcp_call';
     det.dataset.planStatus = st.phase;
+    if (st.decisionReceiptId) det.dataset.decisionReceipt = st.decisionReceiptId;
     if (state.disclosure === 'forensic') det.open = true;
-
     const sum = document.createElement('summary');
     sum.className = 'approval-record-summary';
     sum.append(
@@ -3360,7 +3196,6 @@ function buildExtensionApprovalCard(plan, opts = {}) {
       makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
     );
     det.appendChild(sum);
-
     const body = makeEl('div', { className: 'approval-record-body' });
     body.appendChild(makeEl('div', { className: 'wrap-anywhere' }, plan.preview_summary));
     if (plan.result?.error) {
@@ -3385,20 +3220,17 @@ function buildExtensionApprovalCard(plan, opts = {}) {
     det.appendChild(body);
     return det;
   }
-
   const card = document.createElement('div');
   card.className = `approval-card${st.inFlight ? ' plan-inflight' : ''}`;
   card.dataset.planId = plan.id;
   card.dataset.action = 'ext_mcp_call';
   card.dataset.planStatus = st.phase;
-
   const hdr = document.createElement('div');
   hdr.className = 'approval-card-header';
   hdr.append(
     makeEl('div', { className: 'approval-card-title' }, 'Approval required · MCP Extension'),
     makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
   );
-
   const badges = makeEl('div', { className: 'command-card-badges' });
   badges.append(
     makeEl('span', { className: 'scope-badge mono' }, extLabel),
@@ -3414,7 +3246,6 @@ function buildExtensionApprovalCard(plan, opts = {}) {
       payload.annotations?.readOnlyHint ? 'readOnlyHint=true' : 'explicit approval required',
     ),
   );
-
   const summary = makeEl('div', { className: 'wrap-anywhere' }, plan.preview_summary);
   const metaLines = [
     `Canonical tool: ${payload.canonical_tool_name || toolLabel}`,
@@ -3426,9 +3257,7 @@ function buildExtensionApprovalCard(plan, opts = {}) {
   const pre = document.createElement('pre');
   pre.className = 'command-pre';
   pre.appendChild(makeEl('code', {}, argsJson));
-
   card.append(hdr, badges, summary, metaEl, pre);
-
   const actions = makeEl('div', { className: 'approval-actions' });
   for (const choice of plan.supported_choices || ['allow_once', 'deny']) {
     const isAllow = choice === 'allow_once';
@@ -3444,11 +3273,9 @@ function buildExtensionApprovalCard(plan, opts = {}) {
   card.appendChild(actions);
   return card;
 }
-
 function isDesktopApp() {
   return Boolean(typeof window !== 'undefined' && window.__TAURI__?.core?.invoke);
 }
-
 async function pickNativeFolder({ defaultPath = null, title = 'Select a folder for VOOL' } = {}) {
   if (!isDesktopApp()) return null;
   try {
@@ -3462,7 +3289,6 @@ async function pickNativeFolder({ defaultPath = null, title = 'Select a folder f
     return null;
   }
 }
-
 async function revealPathInFileManager(targetPath) {
   if (!isDesktopApp() || !targetPath) return false;
   try {
@@ -3473,7 +3299,6 @@ async function revealPathInFileManager(targetPath) {
     return false;
   }
 }
-
 function prefillComposerHotEdit(relPath, verb = 'Update') {
   if (!els.composerInput || !relPath) return;
   const prefix = `${verb} ${relPath}: `;
@@ -3486,11 +3311,9 @@ function prefillComposerHotEdit(relPath, verb = 'Update') {
   try {
     els.composerInput.setSelectionRange(len, len);
   } catch {
-    // ignore
   }
   els.composerInput.dispatchEvent(new Event('input', { bubbles: true }));
 }
-
 function openMediaLightbox({ title, srcUrl, downloadUrl = '', filename = '', onHotEdit = null, onReveal = null, revealLabel = REVEAL_FILE_LABEL }) {
   const dlg = document.getElementById('media-lightbox-dialog');
   const titleEl = document.getElementById('media-lightbox-title');
@@ -3525,7 +3348,6 @@ function openMediaLightbox({ title, srcUrl, downloadUrl = '', filename = '', onH
   }
   if (!dlg.open) dlg.showModal();
 }
-
 const mediaLightboxDialogEl = document.getElementById('media-lightbox-dialog');
 if (mediaLightboxDialogEl) {
   document.getElementById('media-lightbox-close-x')?.addEventListener('click', () => mediaLightboxDialogEl.close());
@@ -3533,7 +3355,6 @@ if (mediaLightboxDialogEl) {
     if (ev.target === mediaLightboxDialogEl) mediaLightboxDialogEl.close();
   });
 }
-
 function makeWorkspaceImageResolver(chatId, turnStamp = '') {
   if (!chatId) return null;
   const chatObj = state.chats.find((c) => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
@@ -3581,11 +3402,9 @@ function makeWorkspaceImageResolver(chatId, turnStamp = '') {
     };
   };
 }
-
 const DELIVERABLE_FILE_RE = /\.(?:pdf|xlsx|csv|tsv|docx|doc|rtf|odt|pptx|zip|tar\.gz|tgz|tar|gz|html?)$/i;
 const deliverablePreviewCache = new Map();
 const sandboxedHtmlWindows = new WeakSet();
-
 if (typeof window !== 'undefined') {
   window.addEventListener('message', (event) => {
     if (!event?.source || !sandboxedHtmlWindows.has(event.source)) return;
@@ -3604,9 +3423,7 @@ if (typeof window !== 'undefined') {
     setBanner('Prefilled chat composer from inline preview — press Enter to send.', { autoClearMs: 4000 });
   });
 }
-
 let voolCardUidSeq = 0;
-
 function renderVoolCardsOrFallback(rawJson, doc = document) {
   let parsed;
   try {
@@ -3622,7 +3439,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
         ? [parsed]
         : null;
   if (!cards || cards.length === 0) return null;
-
   const deck = doc.createElement('section');
   deck.className = 'vool-cards-deck';
   if (typeof parsed?.title === 'string' && Array.isArray(parsed?.cards) && parsed.title.trim()) {
@@ -3631,8 +3447,7 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     deckHdr.textContent = parsed.title.trim();
     deck.appendChild(deckHdr);
   }
-
-  const deckKey = (() => { let h = 2166136261; const s = String(rawJson || ''); for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `vc_${(h >>> 0).toString(36)}`; })();
+  const deckKey = (() => { let h = 2166136261; const s = `${state.activeChatId || ''}:${rawJson || ''}`; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `vc_${(h >>> 0).toString(36)}`; })();
   state.voolCardEdits = state.voolCardEdits || {};
   cards.slice(0, 24).forEach((rawCard, idx) => {
     if (!rawCard || typeof rawCard !== 'object') return;
@@ -3651,11 +3466,9 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     const badges = Array.isArray(rawCard.badges || rawCard.tags) ? (rawCard.badges || rawCard.tags).map((b) => String(b || '').trim()).filter(Boolean) : [];
     const initSkipped = typeof savedCard.skipped === 'boolean' ? savedCard.skipped : Boolean(rawCard.skip || badges.some((b) => /^skip$/i.test(b)));
     const primaryLabel = String(rawCard.primary_label || rawCard.action_label || (hasDraft ? 'Post / Dry-Run' : 'Approve')).trim();
-
     const cardEl = doc.createElement('article');
     cardEl.className = `vool-action-card${initSkipped ? ' is-skipped' : ''}`;
     cardEl.dataset.voolCardId = cid;
-
     const head = doc.createElement('div');
     head.className = 'vool-card-head';
     const headLeft = doc.createElement('div');
@@ -3673,7 +3486,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
       metaEl.textContent = meta;
       headLeft.appendChild(metaEl);
     }
-
     const headRight = doc.createElement('div');
     headRight.className = 'vool-card-badges';
     for (const b of badges.slice(0, 5)) {
@@ -3694,17 +3506,14 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     }
     head.append(headLeft, headRight);
     cardEl.appendChild(head);
-
     const bodyWrap = doc.createElement('div');
     bodyWrap.className = 'vool-card-body';
-
     if (quote) {
       const quoteBox = doc.createElement('blockquote');
       quoteBox.className = 'vool-card-quote';
       quoteBox.textContent = quote;
       bodyWrap.appendChild(quoteBox);
     }
-
     let draftInput = null;
     const syncCounter = (val, counterEl, taEl) => {
       const len = Array.from(String(val || '')).length;
@@ -3718,7 +3527,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
         counterEl.textContent = `✏️ ${len} chars`;
       }
     };
-
     if (hasDraft) {
       const draftWrap = doc.createElement('div');
       draftWrap.className = 'vool-card-draft-wrap';
@@ -3731,7 +3539,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
       const counterEl = doc.createElement('span');
       counterEl.className = 'vool-card-counter mono';
       lblRow.append(lbl, counterEl);
-
       draftInput = doc.createElement('textarea');
       draftInput.id = `${uid}-draft`;
       draftInput.name = `${uid}-draft`;
@@ -3741,40 +3548,35 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
       syncCounter(initDraft, counterEl, draftInput);
       draftInput.addEventListener('input', () => {
         state.voolCardEdits[`${deckKey}:${cid}`] = { ...(state.voolCardEdits[`${deckKey}:${cid}`] || {}), draft: draftInput.value };
+        saveVoolCardEdits();
         syncCounter(draftInput.value, counterEl, draftInput);
       });
       draftWrap.append(lblRow, draftInput);
       bodyWrap.appendChild(draftWrap);
     }
-
     if (note) {
       const noteEl = doc.createElement('div');
       noteEl.className = 'vool-card-note';
       noteEl.textContent = `Note: ${note}`;
       bodyWrap.appendChild(noteEl);
     }
-
     const actionsRow = doc.createElement('div');
     actionsRow.className = 'vool-card-actions';
     const statusChip = doc.createElement('span');
     statusChip.className = 'vool-card-sent-chip mono hidden';
-
     const primaryBtn = doc.createElement('button');
     primaryBtn.type = 'button';
     primaryBtn.className = 'btn-primary-sm';
     primaryBtn.textContent = primaryLabel;
-
     const redoBtn = doc.createElement('button');
     redoBtn.type = 'button';
     redoBtn.className = 'btn-sm';
     redoBtn.textContent = '↻ Redo + Comment';
     redoBtn.setAttribute('aria-expanded', 'false');
-
     const skipBtn = doc.createElement('button');
     skipBtn.type = 'button';
     skipBtn.className = 'btn-sm';
     skipBtn.textContent = initSkipped ? '↺ Unskip' : 'Skip';
-
     const redoBar = doc.createElement('div');
     redoBar.className = 'vool-card-redo-bar hidden';
     const redoLbl = doc.createElement('label');
@@ -3792,7 +3594,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     sendRedoBtn.className = 'btn-primary-sm';
     sendRedoBtn.textContent = 'Send Redo';
     redoBar.append(redoLbl, redoInp, sendRedoBtn);
-
     const dispatchCardTurn = async (actionKind, extraNote = '') => {
       const liveText = draftInput ? draftInput.value.trim() : '';
       if (actionKind === 'approve' && maxChars > 0 && Array.from(liveText).length > maxChars) {
@@ -3818,7 +3619,6 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
         sendRedoBtn.disabled = false;
       }
     };
-
     primaryBtn.addEventListener('click', () => dispatchCardTurn('approve'));
     redoBtn.addEventListener('click', () => {
       const nextOpen = redoBar.classList.contains('hidden');
@@ -3841,19 +3641,17 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     skipBtn.addEventListener('click', () => {
       const nowSkipped = !cardEl.classList.contains('is-skipped');
       state.voolCardEdits[`${deckKey}:${cid}`] = { ...(state.voolCardEdits[`${deckKey}:${cid}`] || {}), skipped: nowSkipped };
+      saveVoolCardEdits();
       cardEl.classList.toggle('is-skipped', nowSkipped);
       skipBtn.textContent = nowSkipped ? '↺ Unskip' : 'Skip';
     });
-
     actionsRow.append(primaryBtn, redoBtn, skipBtn, statusChip);
     bodyWrap.append(actionsRow, redoBar);
     cardEl.appendChild(bodyWrap);
     deck.appendChild(cardEl);
   });
-
   return deck.children.length > 0 ? deck : null;
 }
-
 function extractTurnDeliverablePaths(turnToolCalls, wsRoot = '') {
   if (!Array.isArray(turnToolCalls)) return [];
   const cleanWs = String(wsRoot || '').replace(/\/+$/, '');
@@ -3882,7 +3680,6 @@ function extractTurnDeliverablePaths(turnToolCalls, wsRoot = '') {
   }
   return out;
 }
-
 function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
   const chatObj = state.chats.find((c) => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
   const wsRoot = String(chatObj?.workspace_root || '').replace(/\/+$/, '');
@@ -3894,7 +3691,6 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
     ? 'TAR.GZ'
     : (filename.split('.').pop() || 'FILE').toUpperCase();
   const downloadUrl = `/api/chats/${encodeURIComponent(chatId)}/workspace-download?path=${encodeURIComponent(relPath)}`;
-
   const card = makeEl('section', { className: `deliverable-card is-kind-${initBadge.toLowerCase().replace(/[^a-z0-9]+/g, '')}` });
   const head = makeEl('div', { className: 'deliverable-card-head' });
   const metaWrap = makeEl('div', { className: 'deliverable-card-title-wrap' });
@@ -3902,15 +3698,12 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
   const nameEl = makeEl('span', { className: 'deliverable-filename mono' }, relPath);
   const subMetaEl = makeEl('span', { className: 'deliverable-submeta' }, 'Loading preview…');
   metaWrap.append(badgeEl, nameEl, subMetaEl);
-
   const actions = makeEl('div', { className: 'deliverable-card-actions' });
   const hotEditBtn = makeEl('button', { type: 'button', className: 'btn btn-xs deliverable-hotedit-btn' }, t('deliverable.hot_edit'));
   hotEditBtn.addEventListener('click', () => prefillComposerHotEdit(relPath, 'Update'));
   actions.appendChild(hotEditBtn);
-
   const dlLink = makeEl('a', { className: 'btn btn-xs', attrs: { href: downloadUrl, download: filename } }, '⬇ Download');
   actions.appendChild(dlLink);
-
   if (desktopReveal) {
     const revBtn = makeEl('button', { type: 'button', className: 'btn btn-xs' }, REVEAL_FILE_LABEL);
     revBtn.addEventListener('click', () => revealPathInFileManager(fullTarget));
@@ -3918,10 +3711,8 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
   }
   head.append(metaWrap, actions);
   card.appendChild(head);
-
   const body = makeEl('div', { className: 'deliverable-card-body' });
   card.appendChild(body);
-
   const renderPreviewData = (data) => {
     body.textContent = '';
     if (!data || !data.ok) {
@@ -3930,7 +3721,6 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
     }
     if (data.badge) badgeEl.textContent = data.badge;
     const sizeTxt = formatBytes(data.size_bytes || 0);
-
     if (data.kind === 'pdf') {
       const totalPages = Math.max(1, Number(data.page_count) || 1);
       subMetaEl.textContent = `${sizeTxt} · ${totalPages} page${totalPages === 1 ? '' : 's'}`;
@@ -3990,11 +3780,9 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
       }
       return;
     }
-
     if (data.kind === 'spreadsheet' && Array.isArray(data.sheets) && data.sheets.length > 0) {
       const totalRowsAll = data.sheets.reduce((s, sh) => s + (sh.row_count || 0), 0);
       subMetaEl.textContent = `${sizeTxt} · ${data.sheets.length} sheet${data.sheets.length === 1 ? '' : 's'} · ${totalRowsAll} rows`;
-
       const tabsBar = data.sheets.length > 1 ? makeEl('div', { className: 'deliverable-sheet-tabs' }) : null;
       const tblWrap = makeEl('div', { className: 'deliverable-table-wrap' });
       const drawSheet = (idx) => {
@@ -4043,7 +3831,6 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
       body.appendChild(tblWrap);
       return;
     }
-
     if (data.kind === 'archive') {
       const entries = Array.isArray(data.entries) ? data.entries : [];
       const uncompTxt = data.uncompressed_bytes != null ? ` → ${formatBytes(data.uncompressed_bytes)} unpacked` : '';
@@ -4062,7 +3849,6 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
       }
       return;
     }
-
     if (data.kind === 'html') {
       subMetaEl.textContent = `${sizeTxt} · Sandboxed Live Preview`;
       const htmlUrl = `/api/chats/${encodeURIComponent(chatId)}/workspace-html-preview?path=${encodeURIComponent(relPath)}&v=${encodeURIComponent(data.sha256 || turnStamp)}`;
@@ -4075,16 +3861,14 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
       frame.setAttribute('sandbox', 'allow-scripts allow-forms');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.title = `${relPath} — Sandboxed Preview`;
-      frame.src = htmlUrl;
       frame.addEventListener('load', () => {
         if (frame.contentWindow) sandboxedHtmlWindows.add(frame.contentWindow);
       });
+      frame.src = htmlUrl;
       det.appendChild(frame);
       body.appendChild(det);
       return;
     }
-
-    // Word DOCX / RTF / ODT / PPTX
     const slideTxt = data.slide_count ? ` · ${data.slide_count} slides` : '';
     subMetaEl.textContent = `${sizeTxt}${slideTxt}`;
     if (data.text_preview) {
@@ -4102,7 +3886,6 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
       body.appendChild(det);
     }
   };
-
   const cacheKey = `${chatId}:${relPath}:${turnStamp}`;
   if (deliverablePreviewCache.has(cacheKey)) {
     renderPreviewData(deliverablePreviewCache.get(cacheKey));
@@ -4119,10 +3902,8 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
         subMetaEl.textContent = 'Saved in workspace';
       });
   }
-
   return card;
 }
-
 function extractAutoTurnWorkspaceImages(turnToolCalls, wsResolver) {
   if (!Array.isArray(turnToolCalls) || typeof wsResolver !== 'function') return [];
   const out = [];
@@ -4144,7 +3925,6 @@ function extractAutoTurnWorkspaceImages(turnToolCalls, wsResolver) {
             pushCandidate(parsed.saved_path, parsed.model ? `Generated with ${parsed.model}` : parsed.saved_path);
           }
         } catch {
-          // ignore non-JSON skill stdout
         }
       }
     } else if (tc.tool_name === 'fs_write' || tc.tool_name === 'fs_copy') {
@@ -4157,22 +3937,20 @@ function extractAutoTurnWorkspaceImages(turnToolCalls, wsResolver) {
   }
   return out;
 }
-
 function buildFolderAccessApprovalCard(plan, opts = {}) {
   const st = describePlanStatus(plan, state.planUiState[plan.id]);
   const payload = plan.proposed_payload || {};
   const targetPath = payload.target_path || plan.operands?.[0]?.canonical_path || '(folder)';
   const reason = payload.reason || '';
   const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
-
   if (st.settled) {
     const det = document.createElement('details');
     det.className = 'approval-card approval-record-disclosure folder-access-card plan-settled';
     det.dataset.planId = plan.id;
     det.dataset.action = 'workspace_bind';
     det.dataset.planStatus = st.phase;
+    if (st.decisionReceiptId) det.dataset.decisionReceipt = st.decisionReceiptId;
     if (state.disclosure === 'forensic') det.open = true;
-
     const sum = document.createElement('summary');
     sum.className = 'approval-record-summary';
     sum.append(
@@ -4181,7 +3959,6 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
       makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
     );
     det.appendChild(sum);
-
     const body = makeEl('div', { className: 'approval-record-body' });
     body.appendChild(makeEl('div', { className: 'folder-access-path mono' }, targetPath));
     if (reason) body.appendChild(makeEl('div', { className: 'folder-access-reason' }, `Reason: ${reason}`));
@@ -4194,13 +3971,11 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
     det.appendChild(body);
     return det;
   }
-
   const card = document.createElement('div');
   card.className = `approval-card folder-access-card${st.inFlight ? ' plan-inflight' : ''}`;
   card.dataset.planId = plan.id;
   card.dataset.action = 'workspace_bind';
   card.dataset.planStatus = st.phase;
-
   const hdr = document.createElement('div');
   hdr.className = 'approval-card-header';
   const badges = makeEl('div', { className: 'command-card-badges' });
@@ -4215,7 +3990,6 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
   }
   hdr.append(makeEl('div', { className: 'approval-card-title' }, 'Folder access request'), badges);
   card.appendChild(hdr);
-
   card.appendChild(makeEl('div', { className: 'folder-access-path mono' }, targetPath));
   if (reason) {
     card.appendChild(makeEl('div', { className: 'folder-access-reason' }, `Reason: ${reason}`));
@@ -4233,7 +4007,6 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
         : 'Allowing binds this folder as this chat’s workspace and revokes any prior folder write grant (deletes always archive to the Recovery Vault).',
     ),
   );
-
   const actions = document.createElement('div');
   actions.className = 'approval-actions';
   if (allowFolderAndEdits) {
@@ -4250,7 +4023,6 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
       resolveApproval(plan.id, 'allow_once', { grantWorkspaceEdits: true }),
     );
     actions.appendChild(allowEditBtn);
-
     const readOnlyBtn = document.createElement('button');
     readOnlyBtn.type = 'button';
     readOnlyBtn.className = 'btn-sm';
@@ -4282,7 +4054,6 @@ function buildFolderAccessApprovalCard(plan, opts = {}) {
   card.appendChild(actions);
   return card;
 }
-
 function buildSkillSaveApprovalCard(plan, opts = {}) {
   const st = describePlanStatus(plan, state.planUiState[plan.id]);
   const payload = plan.proposed_payload || {};
@@ -4294,15 +4065,14 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
   const filesSummary = Array.isArray(payload.files_summary) ? payload.files_summary : [{ path: 'SKILL.md' }];
   const conflicts = Array.isArray(payload.conflicting_skills) ? payload.conflicting_skills : [];
   const olderConflicts = conflicts.filter((c) => c.is_older);
-
   if (st.settled) {
     const det = document.createElement('details');
     det.className = 'approval-card approval-record-disclosure skill-save-card plan-settled';
     det.dataset.planId = plan.id;
     det.dataset.action = 'skill_save';
     det.dataset.planStatus = st.phase;
+    if (st.decisionReceiptId) det.dataset.decisionReceipt = st.decisionReceiptId;
     if (state.disclosure === 'forensic') det.open = true;
-
     const sum = document.createElement('summary');
     sum.className = 'approval-record-summary';
     sum.append(
@@ -4311,7 +4081,6 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
       makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
     );
     det.appendChild(sum);
-
     const body = makeEl('div', { className: 'approval-record-body' });
     body.appendChild(makeEl('div', { className: 'folder-access-path mono' }, targetDir));
     if (payload.description) body.appendChild(makeEl('div', { className: 'folder-access-reason' }, payload.description));
@@ -4330,13 +4099,11 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
     det.appendChild(body);
     return det;
   }
-
   const card = document.createElement('div');
   card.className = `approval-card skill-save-card${st.inFlight ? ' plan-inflight' : ''}`;
   card.dataset.planId = plan.id;
   card.dataset.action = 'skill_save';
   card.dataset.planStatus = st.phase;
-
   const hdr = document.createElement('div');
   hdr.className = 'approval-card-header';
   const badges = makeEl('div', { className: 'command-card-badges' });
@@ -4368,19 +4135,16 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
     badges,
   );
   card.appendChild(hdr);
-
   card.appendChild(makeEl('div', { className: 'folder-access-path mono' }, targetDir));
   if (payload.description) {
     card.appendChild(makeEl('div', { className: 'folder-access-reason' }, payload.description));
   }
-
   const filesRow = makeEl('div', { className: 'skill-files-list' });
   for (const f of filesSummary) {
     const kb = f.size_bytes != null ? ` (${formatBytes(f.size_bytes)})` : '';
     filesRow.appendChild(makeEl('span', { className: 'skill-file-chip mono' }, `${f.path}${kb}`));
   }
   card.appendChild(filesRow);
-
   if (olderConflicts.length > 0) {
     const conflictNames = olderConflicts.map((c) => `${c.id} (v${c.version})`).join(', ');
     card.appendChild(
@@ -4391,7 +4155,6 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
       ),
     );
   }
-
   if (payload.instructions_preview) {
     const det = document.createElement('details');
     det.className = 'skill-preview-disclosure';
@@ -4399,7 +4162,6 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
     det.appendChild(makeEl('pre', { className: 'skill-preview-pre mono' }, payload.instructions_preview));
     card.appendChild(det);
   }
-
   card.appendChild(
     makeEl(
       'div',
@@ -4407,7 +4169,6 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
       'Saved directly to your Skills folder and auto-discovered so every chat can use this skill and its bundled helper scripts.',
     ),
   );
-
   if (Array.isArray(payload.required_secrets) && payload.required_secrets.length > 0 && payload.id) {
     card.appendChild(
       buildExtensionSecretsEditor(
@@ -4416,7 +4177,6 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
       ),
     );
   }
-
   const actions = makeEl('div', { className: 'approval-actions' });
   const choices = Array.isArray(plan.supported_choices) && plan.supported_choices.length
     ? plan.supported_choices
@@ -4457,14 +4217,12 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
   card.appendChild(actions);
   return card;
 }
-
 function buildApprovalCard(plan, opts = {}) {
   if (plan.action === 'shell_run') return buildCommandApprovalCard(plan, opts);
   if (plan.action === 'ext_mcp_call') return buildExtensionApprovalCard(plan, opts);
   if (plan.action === 'workspace_bind') return buildFolderAccessApprovalCard(plan, opts);
   if (plan.action === 'skill_save') return buildSkillSaveApprovalCard(plan, opts);
   const st = describePlanStatus(plan, state.planUiState[plan.id]);
-
   const buildMetaLines = (forceForensic = false) => {
     const operandLines = (plan.operands || []).map((o) => `${o.role}: ${o.relative_path} (${o.canonical_path})`);
     return [
@@ -4479,16 +4237,14 @@ function buildApprovalCard(plan, opts = {}) {
       `Plan digest: ${plan.plan_digest.slice(0, 16)}…`,
     ];
   };
-
-  // Resolved approval records: compact expandable <details> in Everyday/Detailed, expanded full audit in Forensic.
   if (st.settled) {
     const det = document.createElement('details');
     det.className = 'approval-card approval-record-disclosure plan-settled';
     det.dataset.planId = plan.id;
     det.dataset.action = plan.action;
     det.dataset.planStatus = st.phase;
+    if (st.decisionReceiptId) det.dataset.decisionReceipt = st.decisionReceiptId;
     if (state.disclosure === 'forensic') det.open = true;
-
     const targetLabel = (plan.operands || [])
       .map((o) => o.relative_path)
       .filter(Boolean)
@@ -4501,7 +4257,6 @@ function buildApprovalCard(plan, opts = {}) {
       makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
     );
     det.appendChild(sum);
-
     const body = makeEl('div', { className: 'approval-record-body' });
     body.appendChild(makeEl('div', { className: 'wrap-anywhere' }, plan.preview_summary));
     if (plan.result?.error) {
@@ -4516,14 +4271,11 @@ function buildApprovalCard(plan, opts = {}) {
     det.appendChild(body);
     return det;
   }
-
-  // Pending approval cards stay prominent and immediately actionable across all disclosure modes.
   const card = document.createElement('div');
   card.className = `approval-card${st.inFlight ? ' plan-inflight' : ''}`;
   card.dataset.planId = plan.id;
   card.dataset.action = plan.action;
   card.dataset.planStatus = st.phase;
-
   const isPinRequired = Boolean(plan.proposed_payload?.pin_required);
   const hdr = document.createElement('div');
   hdr.className = 'approval-card-header';
@@ -4532,7 +4284,6 @@ function buildApprovalCard(plan, opts = {}) {
     ...(isPinRequired ? [makeEl('span', { className: 'scope-badge mono pin-required-badge' }, '🔒 PIN Required')] : []),
     makeEl('span', { className: `plan-status-badge${st.badgeClass ? ` ${st.badgeClass}` : ''}` }, st.label),
   );
-
   const summary = makeEl('div', { className: 'wrap-anywhere' }, plan.preview_summary);
   card.append(hdr, summary);
   if (plan.action === 'ext_skill_run' && plan.proposed_payload?.entrypoint) {
@@ -4540,18 +4291,14 @@ function buildApprovalCard(plan, opts = {}) {
     const argPreview = Array.isArray(p.args) && p.args.length ? ` ${JSON.stringify(p.args)}` : '';
     card.appendChild(makeEl('div', { className: 'approval-card-meta mono' }, `Target: ${p.skill_id} → ${p.entrypoint}${argPreview}`));
   }
-
   if (state.disclosure !== 'everyday' || opts.showMeta) {
     card.appendChild(makeEl('div', { className: 'approval-card-meta' }, buildMetaLines(false).join('\n')));
   }
-
   const actions = document.createElement('div');
   actions.className = 'approval-actions';
-
   const rawChoices = plan.supported_choices || ['allow_once', 'deny'];
   const hasWorkspaceChoice = rawChoices.includes('allow_workspace');
   const batchRemaining = Number(plan._batchRemainingCount || 0);
-  // P1.5: Prioritize chat-scoped trust over repetitive 1-shot clicks for non-destructive workspace ops
   const orderedChoices = hasWorkspaceChoice
     ? ['allow_workspace', ...rawChoices.filter((c) => c !== 'allow_workspace')]
     : rawChoices;
@@ -4666,19 +4413,15 @@ function buildApprovalCard(plan, opts = {}) {
     );
     actions.appendChild(btn);
   }
-
   card.appendChild(actions);
   return card;
 }
-
 function buildRuntimeTruthStrip(turn) {
   const es = turn.disposition?.execution_summary;
   if (!es || es.outcome === 'no_tools_used') return null;
-
   const strip = document.createElement('div');
   strip.className = `runtime-truth-strip outcome-${es.outcome}`;
   strip.dataset.runtimeOutcome = es.outcome;
-
   const outcomeLabels = {
     verified_actions: 'Verified actions',
     recovered_after_failures: 'Recovered after failed attempt(s)',
@@ -4688,7 +4431,6 @@ function buildRuntimeTruthStrip(turn) {
     action_cancelled: 'Cancelled · see receipt',
     tool_errors_no_mutation: 'Tool error · 0 files modified',
   };
-
   const top = document.createElement('div');
   top.className = 'runtime-truth-top';
   top.append(
@@ -4697,11 +4439,9 @@ function buildRuntimeTruthStrip(turn) {
   );
   strip.appendChild(top);
   strip.appendChild(makeEl('div', { className: 'runtime-truth-summary' }, es.summary_line));
-
   if (state.disclosure !== 'everyday') {
     const chips = document.createElement('div');
     chips.className = 'runtime-truth-chips';
-
     const formatPermLabel = (perm) => {
       if (!perm) return '';
       const map = {
@@ -4718,7 +4458,6 @@ function buildRuntimeTruthStrip(turn) {
       };
       return map[perm] || perm;
     };
-
     for (const m of es.file_mutations || []) {
       const tgt = (m.target_paths || []).join(' → ');
       const hash = m.sha256 ? ` · sha256 ${m.sha256.slice(0, 12)}` : '';
@@ -4788,7 +4527,6 @@ function buildRuntimeTruthStrip(turn) {
     }
     if (chips.childElementCount > 0) strip.appendChild(chips);
   }
-
   strip.appendChild(
     makeEl(
       'div',
@@ -4798,7 +4536,6 @@ function buildRuntimeTruthStrip(turn) {
   );
   return strip;
 }
-
 function updateTurnStatusChipInDom(turnEl, status, customLabel = null) {
   if (!turnEl) return;
   const header = turnEl.querySelector('.msg-assistant-header');
@@ -4830,13 +4567,11 @@ function updateTurnStatusChipInDom(turnEl, status, customLabel = null) {
                 ? 'Failed'
                 : status);
 }
-
 function buildTurnElement(turn) {
   const group = document.createElement('article');
   group.className = 'turn-group';
   group.dataset.turnId = turn.id;
   if (turn.seq != null) group.dataset.turnSeq = String(turn.seq);
-
   const userWrap = document.createElement('div');
   userWrap.className = 'msg-user-wrap';
   const turnAtts = state.attachmentsByTurn?.[turn.id] || [];
@@ -4857,10 +4592,8 @@ function buildTurnElement(turn) {
     if (userClock) userWrap.appendChild(userClock);
   }
   group.appendChild(userWrap);
-
   const asstEl = document.createElement('div');
   asstEl.className = 'msg-assistant';
-
   const header = document.createElement('div');
   header.className = 'msg-assistant-header';
   if (state.design === 'technical' && turn.seq != null) {
@@ -4871,26 +4604,15 @@ function buildTurnElement(turn) {
     header.appendChild(makeEl('span', { className: 'assistant-name-tag' }, configuredName));
   }
   const modelIdent = formatTurnModelIdentity(turn);
-  header.appendChild(makeEl('span', {}, modelIdent.headerText));
-
+  if (!appendVoolCloudTurnHeaderNodes(header, turn)) {
+    header.appendChild(makeEl('span', {}, modelIdent.headerText));
+  }
   if (turn.status && turn.status !== 'completed') {
     const chip = document.createElement('span');
     chip.dataset.turnStatusChip = 'true';
     chip.className = `status-chip ${turn.status === 'waiting_approval' || turn.status === 'needs_continuation' || turn.status === 'partial' ? 'waiting' : turn.status}`;
-    chip.textContent =
-      turn.status === 'streaming'
-        ? 'Streaming…'
-        : turn.status === 'cancelled'
-          ? 'Stopped (partial)'
-          : turn.status === 'partial'
-            ? 'Truncated (output cap)'
-            : turn.status === 'waiting_approval'
-              ? 'Approval needed'
-              : turn.status === 'needs_continuation'
-                ? 'Paused (step budget)'
-                : turn.status === 'failed'
-                  ? 'Failed'
-                  : turn.status;
+    const chipMap = { streaming: 'Streaming…', cancelled: 'Stopped (partial)', partial: 'Truncated (output cap)', waiting_approval: 'Approval needed', needs_continuation: 'Paused (step budget)', failed: 'Failed' };
+    chip.textContent = chipMap[turn.status] || turn.status;
     header.appendChild(chip);
   }
   if (turn.truncated && (turn.budget?.dropped_turns ?? 0) > 0) {
@@ -4914,7 +4636,6 @@ function buildTurnElement(turn) {
     );
   }
   asstEl.appendChild(header);
-
   const showThinking = state.settings?.show_thinking !== false && state.disclosure !== 'everyday';
   const openThinkingDefault = state.disclosure === 'forensic';
   const buildThinkingBox = (label, text, segIdx = 1) => {
@@ -4935,7 +4656,6 @@ function buildTurnElement(turn) {
     det.append(sum, makeEl('div', { className: 'thinking-content' }, text));
     return det;
   };
-
   const persistedPlans = state.plansByTurn?.[turn.id] || [];
   const pendingFallback = (state.pendingPlans || []).filter(
     (p) => p.turn_id === turn.id && !persistedPlans.some((ep) => ep.id === p.id),
@@ -4949,19 +4669,13 @@ function buildTurnElement(turn) {
       : turn.thinking_text
         ? [{ segment_index: 1, label: 'Thinking', after_plan_id: null, text: turn.thinking_text }]
         : [];
-
   const isEverydayDesign = state.design === 'everyday';
   const isCookingWithoutAnswer =
     turn.status === 'streaming' && !String(turn.assistant_text || '').trim();
   if (isEverydayDesign && turn.status === 'completed') {
     asstEl.classList.add('is-settled-everyday');
   }
-
-  // In Everyday design: show live Initial reasoning ABOVE only while actively cooking before
-  // any answer text arrives. Once answer text starts (or turn settles), the Answer sits FIRST
-  // at the top and reasoning + actions move cleanly underneath the message!
   const renderThinkingAboveAnswer = !isEverydayDesign || isCookingWithoutAnswer;
-
   if (showThinking && renderThinkingAboveAnswer) {
     const unanchored = rawSegments.filter((s) => !s.after_plan_id && s.text);
     if (isEverydayDesign && isCookingWithoutAnswer && unanchored.length > 0) {
@@ -5000,7 +4714,6 @@ function buildTurnElement(turn) {
       for (const seg of trailing) asstEl.appendChild(buildThinkingBox(seg.label || 'Reasoning', seg.text, seg.segment_index));
     }
   }
-
   const progressNotes = Array.isArray(turn.disposition?.progress_notes)
     ? turn.disposition.progress_notes.filter((n) => n && typeof n.text === 'string' && n.text.trim())
     : [];
@@ -5029,7 +4742,6 @@ function buildTurnElement(turn) {
       asstEl.appendChild(det);
     }
   }
-
   const turnToolCalls = state.toolCallsByTurn?.[turn.id] || [];
   const wsImgResolver = makeWorkspaceImageResolver(turn.chat_id || state.activeChatId, turn.updated_at || turn.id || '');
   const mdBox = document.createElement('div');
@@ -5101,7 +4813,6 @@ function buildTurnElement(turn) {
     }
   }
   asstEl.appendChild(mdBox);
-
   if (turn.status !== 'streaming') {
     const detectedTxs = extractTurnTransactions(turn, turnToolCalls);
     for (const tx of detectedTxs) {
@@ -5116,19 +4827,16 @@ function buildTurnElement(turn) {
   if (hasToolOrPlanEvidence) {
     asstEl.classList.add('has-execution-evidence');
   }
-
   const isAttentionOutcome =
     execOutcomeForTurn === 'partial_with_failures' ||
     execOutcomeForTurn === 'tool_errors_no_mutation' ||
     execOutcomeForTurn === 'action_denied' ||
     turn.status === 'waiting_approval' ||
     turn.status === 'failed';
-
   const useQuietEverydayFooter =
     state.design === 'everyday' &&
     turn.status !== 'streaming' &&
     !isAttentionOutcome;
-
   let truthStripEl = null;
   if (turn.status !== 'streaming') {
     truthStripEl = buildRuntimeTruthStrip(turn);
@@ -5153,7 +4861,6 @@ function buildTurnElement(turn) {
       }
     }
   }
-
   const latestChatTurn = Array.isArray(state.turns) && state.turns.length > 0 ? state.turns[state.turns.length - 1] : null;
   const isLatestCompletedTurn = Boolean(latestChatTurn && latestChatTurn.id === turn.id && turn.status === 'completed');
   const suggestCloudMemoryConsent =
@@ -5212,7 +4919,6 @@ function buildTurnElement(turn) {
     consentCard.appendChild(btnRow);
     asstEl.appendChild(consentCard);
   }
-
   const missingSecretCall =
     turn.status !== 'streaming'
       ? turnToolCalls.find(
@@ -5236,9 +4942,8 @@ function buildTurnElement(turn) {
       ),
     );
   }
-
-  if (turn.status === 'needs_continuation' || turn.status === 'partial') {
-    const isOutputCap = turn.status === 'partial';
+  if (turn.status === 'needs_continuation' || (turn.status === 'partial' && turn.error_code === 'output_token_limit')) {
+    const isOutputCap = turn.status === 'partial' && turn.error_code === 'output_token_limit';
     const contCard = document.createElement('div');
     contCard.className = 'continuation-card';
     contCard.dataset.continuationReason = isOutputCap ? 'output_token_limit' : 'step_budget';
@@ -5264,13 +4969,11 @@ function buildTurnElement(turn) {
     contCard.appendChild(contBtn);
     asstEl.appendChild(contCard);
   }
-
   if ((turn.status === 'failed' || turn.status === 'cancelled') && turn.error_message) {
     const errDet = document.createElement('details');
     errDet.className = 'error-disclosure';
     errDet.dataset.errorStatus = turn.status;
     if (state.disclosure === 'forensic') errDet.open = true;
-
     const sum = document.createElement('summary');
     sum.className = 'error-disclosure-summary';
     sum.appendChild(
@@ -5288,20 +4991,40 @@ function buildTurnElement(turn) {
         e.preventDefault();
         e.stopPropagation();
         const turnAttIds = (state.attachmentsByTurn?.[turn.id] || turn.attachments || []).map((a) => a?.id).filter(Boolean);
-        sendMessage(turn.user_text, { attachmentIds: turnAttIds });
+        sendMessage(turn.user_text, { attachmentIds: turnAttIds, retryFromTurnId: turn.id });
       });
       sum.appendChild(retryBtn);
     }
     errDet.appendChild(sum);
     errDet.appendChild(makeEl('div', { className: 'error-disclosure-body' }, turn.error_message));
+    const localChampForRec = (state.providerModels.ollama || []).find((m) => !m.is_embedding)?.name || state.hardwareAdvice?.gear?.champion?.tag || null;
+    const recoveryRow = buildVoolCloudRecoveryRow({
+      turn,
+      isRunning: isChatRunning(state.activeChatId),
+      localChampionTag: localChampForRec,
+      onOpenSparkModal: () => openCloudPassDialog(),
+      onSwitchToLocal: async () => {
+        if (!state.activeChatId || isChatRunning(state.activeChatId)) return;
+        await refreshModels(false, 'ollama');
+        const firstLocal = (state.providerModels.ollama || []).find((m) => !m.is_embedding)?.name || null;
+        await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ routing_mode: 'pinned', provider: 'ollama', selected_model: firstLocal }),
+        });
+        await syncActiveChat();
+        if (firstLocal) {
+          const turnAttIds = (state.attachmentsByTurn?.[turn.id] || turn.attachments || []).map((a) => a?.id).filter(Boolean);
+          await sendMessage(turn.user_text, { attachmentIds: turnAttIds, retryFromTurnId: turn.id });
+        }
+      },
+    });
     asstEl.appendChild(errDet);
+    if (recoveryRow) asstEl.appendChild(recoveryRow);
   }
-
   if (turn.status !== 'streaming' && (turn.metrics || turn.budget || turnToolCalls.length > 0)) {
     const act = document.createElement('details');
     act.className = 'activity-box';
     if (state.disclosure === 'forensic') act.open = true;
-
     const parts = [];
     if (turn.metrics?.provider_calls != null) {
       parts.push(`${turn.metrics.provider_calls} model call${turn.metrics.provider_calls === 1 ? '' : 's'}`);
@@ -5318,7 +5041,6 @@ function buildTurnElement(turn) {
       parts.push(`${turn.metrics.prompt_eval_count}→${turn.metrics.eval_count} tok`);
     }
     act.appendChild(makeEl('summary', {}, `Activity · ${parts.join(' · ') || turn.status}`));
-
     const content = document.createElement('div');
     content.className = 'activity-content';
     const execOutcome = turn.disposition?.execution_summary?.outcome;
@@ -5331,13 +5053,11 @@ function buildTurnElement(turn) {
       );
       kvGrid.appendChild(item);
     };
-
     addKv('Provider & Model', modelIdent.receiptText);
     addKv(
       'Status & Outcome',
       `${turn.status}${turn.error_code ? ` (${turn.error_code})` : ''}${execOutcome ? ` · ${execOutcome}` : ''}`,
     );
-
     if (turn.budget) {
       const a = turn.budget.attribution || {};
       const nativeBit =
@@ -5355,7 +5075,6 @@ function buildTurnElement(turn) {
         );
       }
     }
-
     if (turn.metrics) {
       const m = turn.metrics;
       const fmtMs = (v) => (v != null ? `${v}ms` : 'unavailable');
@@ -5397,7 +5116,6 @@ function buildTurnElement(turn) {
       );
     }
     content.appendChild(kvGrid);
-
     if (Array.isArray(turn.metrics?.provider_call_breakdown) && turn.metrics.provider_call_breakdown.length > 0) {
       const perCall = turn.metrics.provider_call_breakdown
         .map((c) => {
@@ -5418,7 +5136,6 @@ function buildTurnElement(turn) {
         .join(' | ');
       content.appendChild(makeEl('div', { className: 'receipt-calls-breakdown' }, `Per-call breakdown: ${perCall}`));
     }
-
     if (turnToolCalls.length > 0) {
       content.appendChild(makeEl('div', { className: 'activity-section-hdr' }, 'Tool execution record:'));
       const toolListEl = makeEl('div', { className: 'receipt-tool-list' });
@@ -5445,7 +5162,6 @@ function buildTurnElement(turn) {
               : 'TRUNCATED';
           headEl.appendChild(makeEl('span', { className: 'receipt-truncated-pill' }, tDetail));
         }
-
         const targets =
           Array.isArray(tc.target_paths) && tc.target_paths.length
             ? tc.target_paths.map((t) => (isSafeHttpUrl(t) ? formatCompactUrlLabel(t, 52) : t)).join(' → ')
@@ -5505,13 +5221,11 @@ function buildTurnElement(turn) {
         if (tc.effect_id) metaBits.push(`effect ${tc.effect_id.slice(0, 12)}`);
         if (tc.error_code) metaBits.push(`err: ${tc.error_code}`);
         if (tc.duration_ms != null) metaBits.push(`${tc.duration_ms}ms`);
-
         const metaEl = makeEl('div', { className: 'receipt-tool-meta' }, metaBits.join(' · '));
         if (Array.isArray(tc.target_paths) && tc.target_paths.some((t) => isSafeHttpUrl(t))) {
           metaEl.title = tc.target_paths.join(' → ');
         }
         rowEl.append(headEl, metaEl);
-
         if (tc.tool_name === 'shell_run' && tc.observation && (tc.observation.stdout || tc.observation.stderr)) {
           const bits = [];
           if (tc.observation.command) bits.push(`$ ${tc.observation.command}`);
@@ -5525,7 +5239,6 @@ function buildTurnElement(turn) {
           );
         }
         toolListEl.appendChild(rowEl);
-
         if (tc.tool_name === 'web_fetch' && tc.observation?.source_url && isSafeHttpUrl(tc.observation.source_url)) {
           webUrls.push({ title: tc.observation.title || tc.observation.source_url, url: tc.observation.source_url });
         }
@@ -5536,7 +5249,6 @@ function buildTurnElement(turn) {
         }
       }
       content.appendChild(toolListEl);
-
       if (webUrls.length > 0) {
         const linksWrap = makeEl('div', { className: 'web-links-list' });
         linksWrap.appendChild(makeEl('span', {}, 'Retrieved sources:'));
@@ -5559,9 +5271,7 @@ function buildTurnElement(turn) {
         content.appendChild(linksWrap);
       }
     }
-
     act.appendChild(content);
-
     if (isEverydayDesign && !isCookingWithoutAnswer) {
       appendEverydayPostMessageControls({
         asstEl,
@@ -5597,7 +5307,6 @@ function buildTurnElement(turn) {
       execOutcomeForTurn,
     });
   }
-
   if (!isEverydayDesign && turn.status !== 'streaming') {
     const asstClock = buildAssistantSmartClock(turn);
     if (asstClock) {
@@ -5606,11 +5315,9 @@ function buildTurnElement(turn) {
       asstEl.appendChild(footer);
     }
   }
-
   group.appendChild(asstEl);
   return group;
 }
-
 function appendEverydayPostMessageControls({
   asstEl,
   turn,
@@ -5633,8 +5340,6 @@ function appendEverydayPostMessageControls({
   const showReceiptDrawer =
     hasReceiptOrActivity &&
     (state.disclosure === 'forensic' || state.everydayOpenDrawers.has(receiptKey));
-
-  // While streaming answer text AFTER cooking finished, keep collapsed reasoning tucked right below the live answer
   if (turn.status === 'streaming' && hasThinking) {
     const segs = rawSegments.filter((s) => s.text);
     if (state.disclosure !== 'forensic' && segs.length > 1) {
@@ -5645,10 +5350,7 @@ function appendEverydayPostMessageControls({
     }
     return;
   }
-
   const actionRow = makeEl('div', { className: 'everyday-action-row', role: 'toolbar', 'aria-label': 'Message actions' });
-
-  // 1. Copy response button
   const copyBtn = makeEl('button', {
     type: 'button',
     className: 'everyday-act-btn',
@@ -5668,12 +5370,9 @@ function appendEverydayPostMessageControls({
         copyBtn.classList.remove('is-selected');
       }, 1400);
     } catch {
-      // ignore
     }
   });
   actionRow.appendChild(copyBtn);
-
-  // 2. Thumbs Up / Down persistent feedback buttons + zero-LLM KYU style reason chips
   const fb = state.turnFeedback[turn.id] !== undefined ? state.turnFeedback[turn.id] : (turn.feedback || null);
   const fbReason = state.turnFeedbackReason[turn.id] !== undefined ? state.turnFeedbackReason[turn.id] : (turn.feedback_reason || null);
   const persistTurnFeedback = async (nextFb, nextReason = null) => {
@@ -5707,7 +5406,6 @@ function appendEverydayPostMessageControls({
   upBtn.addEventListener('click', () => {
     persistTurnFeedback(fb === 'up' ? null : 'up', null);
   });
-
   const downBtn = makeEl('button', {
     type: 'button',
     className: `everyday-act-btn turn-fb-down-btn${fb === 'down' ? ' is-selected' : ''}`,
@@ -5721,8 +5419,6 @@ function appendEverydayPostMessageControls({
     persistTurnFeedback(next, next === 'down' ? fbReason : null);
   });
   actionRow.append(upBtn, downBtn);
-
-  // 3. Subtle ⋯ overflow menu button & anchored dropdown (reasoning, receipt, inspector, retry, branch)
   const moreAnchor = makeEl('div', { className: 'everyday-more-anchor' });
   const isMenuOpen = state.everydayOpenMenuTurnId === turn.id;
   const moreBtn = makeEl('button', {
@@ -5751,14 +5447,12 @@ function appendEverydayPostMessageControls({
     renderTranscript({ preserveScroll: true });
   });
   moreAnchor.appendChild(moreBtn);
-
   if (isMenuOpen) {
     const menu = makeEl('div', {
       className: `everyday-more-menu${state.everydayMenuDropup ? ' is-dropup' : ''}`,
       role: 'menu',
     });
     menu.addEventListener('click', (ev) => ev.stopPropagation());
-
     const meta = makeEl('div', { className: 'everyday-more-meta' });
     const nameStr = state.configuredIdentity?.assistant_name || 'VOOL';
     const timeStr = turn.completed_at
@@ -5789,7 +5483,6 @@ function appendEverydayPostMessageControls({
       );
     }
     menu.appendChild(meta);
-
     if (hasThinking) {
       const thinkItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
       thinkItem.append(
@@ -5805,7 +5498,6 @@ function appendEverydayPostMessageControls({
       });
       menu.appendChild(thinkItem);
     }
-
     if (hasReceiptOrActivity) {
       const recItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
       recItem.append(
@@ -5821,7 +5513,6 @@ function appendEverydayPostMessageControls({
       });
       menu.appendChild(recItem);
     }
-
     if (turn.seq != null) {
       const inspItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
       inspItem.append(
@@ -5835,9 +5526,7 @@ function appendEverydayPostMessageControls({
       });
       menu.appendChild(inspItem);
     }
-
     menu.appendChild(makeEl('div', { className: 'everyday-more-sep' }));
-
     const retryItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
     retryItem.append(createIcon('rotate', 14), makeEl('span', {}, 'Retry'));
     retryItem.addEventListener('click', () => {
@@ -5851,7 +5540,6 @@ function appendEverydayPostMessageControls({
       renderTranscript({ preserveScroll: true });
     });
     menu.appendChild(retryItem);
-
     const branchItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
     branchItem.append(createIcon('branch', 14), makeEl('span', {}, 'Branch in new chat'));
     branchItem.addEventListener('click', () => {
@@ -5860,7 +5548,6 @@ function appendEverydayPostMessageControls({
       renderTranscript({ preserveScroll: true });
     });
     menu.appendChild(branchItem);
-
     const bugItem = makeEl('button', { type: 'button', className: 'everyday-more-item', role: 'menuitem' });
     bugItem.append(
       createIcon('bug', 14),
@@ -5873,12 +5560,9 @@ function appendEverydayPostMessageControls({
       openHelpSupportDialog({ tab: 'bug', turnId: turn.id, scope: 'selected_turn' });
     });
     menu.appendChild(bugItem);
-
     moreAnchor.appendChild(menu);
   }
   actionRow.appendChild(moreAnchor);
-
-  // 4. Quiet 1-click runtime receipt micro-pill when tools ran (NEVER show green "Verified" for denied/cancelled/error outcomes!)
   if (truthStripEl) {
     const toolCount = turn.metrics?.tool_calls ?? (state.toolCallsByTurn?.[turn.id]?.length || 0);
     const pillMeta =
@@ -5911,8 +5595,6 @@ function appendEverydayPostMessageControls({
     });
     actionRow.appendChild(trustBtn);
   }
-
-  // 5. Per-message token, cache hit %, model badge (when mixed), and cost/Local pill
   const turnUsage = computeTurnUsageStats(turn);
   if (turnUsage) {
     const meter = makeEl('span', { className: 'cloud-turn-meter mono' });
@@ -5946,12 +5628,9 @@ function appendEverydayPostMessageControls({
           : '');
     actionRow.appendChild(meter);
   }
-
   const asstClock = buildAssistantSmartClock(turn);
   if (asstClock) actionRow.appendChild(asstClock);
-
   asstEl.appendChild(actionRow);
-
   if (fb === 'down') {
     const chipRow = makeEl('div', { className: 'turn-feedback-chips', role: 'group', 'aria-label': 'Feedback reason' });
     for (const [rKey, rLabel] of [['too_long', 'Too long'], ['too_brief', 'Too brief'], ['wrong_format', 'Wrong format'], ['inaccurate', 'Inaccurate']]) {
@@ -5970,8 +5649,6 @@ function appendEverydayPostMessageControls({
     }
     asstEl.appendChild(chipRow);
   }
-
-  // 5. Post-message expandable drawers (Reasoning & Execution Receipt sit UNDERNEATH the message!)
   if (showThinkingDrawer || showReceiptDrawer) {
     const drawers = makeEl('div', { className: 'everyday-post-drawers' });
     if (showThinkingDrawer) {
@@ -5996,7 +5673,6 @@ function appendEverydayPostMessageControls({
     asstEl.appendChild(drawers);
   }
 }
-
 function focusInspectorOnTurn(turnId) {
   state.inspectedTurnId = turnId;
   const isCompact =
@@ -6008,12 +5684,9 @@ function focusInspectorOnTurn(turnId) {
   applyShellLayout();
   renderInspector();
 }
-
-// ---- Docked Right Live Execution & Terminal Inspector ----
 function renderInspector() {
   const body = els.inspectorBody;
   body.textContent = '';
-
   const pending = (state.pendingPlans || []).filter((p) => p.status === 'pending');
   const selectedTurn =
     (state.design !== 'baseline' && state.inspectedTurnId
@@ -6024,8 +5697,6 @@ function renderInspector() {
   const latestTurn = selectedTurn;
   const latestTools = latestTurn ? state.toolCallsByTurn?.[latestTurn.id] || [] : [];
   const latestOutcome = latestTurn?.disposition?.execution_summary?.outcome || null;
-
-  // Turn selector strip for multi-turn conversations in Candidates A, B, C
   if (state.design !== 'baseline' && state.turns.length > 1) {
     const picker = makeEl('div', { className: 'insp-turn-picker', role: 'group', 'aria-label': 'Inspect turn' });
     picker.appendChild(makeEl('span', { className: 'insp-turn-picker-label' }, 'Inspect Turn'));
@@ -6049,8 +5720,6 @@ function renderInspector() {
     }
     body.appendChild(picker);
   }
-
-  // Update inspector status pill truthfully
   els.inspectorStatusPill.className = 'status-pill';
   if (pending.length > 0) {
     els.inspectorStatusPill.classList.add('is-warn');
@@ -6070,8 +5739,6 @@ function renderInspector() {
   } else {
     els.inspectorStatusPill.textContent = latestTurn ? latestTurn.status : 'idle';
   }
-
-  // 1. Live Pending Approval Card(s)
   if (pending.length > 0) {
     for (const plan of pending) {
       const card = document.createElement('div');
@@ -6081,8 +5748,6 @@ function renderInspector() {
       body.appendChild(card);
     }
   }
-
-  // 2. Live Terminal STDOUT / STDERR Card (Explicit Turn Provenance)
   const latestSeq = latestTurn?.seq ?? (state.turns.length || null);
   const turnLabel = latestSeq ? ` · Turn #${latestSeq}` : '';
   const latestShellCalls = latestTools.filter((tc) => tc.tool_name === 'shell_run');
@@ -6102,7 +5767,6 @@ function renderInspector() {
   }
   const liveShellIds = Object.keys(state.liveShellOutputs);
   const activeLiveOut = liveShellIds.length ? state.liveShellOutputs[liveShellIds[liveShellIds.length - 1]] : null;
-
   const termCard = document.createElement('div');
   termCard.className = 'fb-insp-card';
   termCard.dataset.inspectorTurnSeq = latestSeq ? String(latestSeq) : '';
@@ -6124,7 +5788,6 @@ function renderInspector() {
     );
   }
   termCard.appendChild(termHead);
-
   let termText = latestSeq
     ? `# No governed terminal command executed in Turn #${latestSeq}.`
     : '# No governed terminal command executed in this chat yet.';
@@ -6143,8 +5806,6 @@ function renderInspector() {
   }
   termCard.appendChild(makeEl('pre', { className: 'diag-pre mono', id: 'inspector-terminal-pre' }, termText));
   body.appendChild(termCard);
-
-  // 3. Ordered Tool Execution Feed (Latest Turn)
   const toolCard = document.createElement('div');
   toolCard.className = 'fb-insp-card';
   toolCard.appendChild(makeEl('div', { className: 'fb-insp-title' }, `TOOL EXECUTION FEED${turnLabel} (${latestTools.length})`));
@@ -6174,8 +5835,6 @@ function renderInspector() {
     toolCard.appendChild(feed);
   }
   body.appendChild(toolCard);
-
-  // 4. Live Turn Telemetry & Simulated Cloud Economics Card
   if (latestTurn?.metrics) {
     const m = latestTurn.metrics;
     const telCard = document.createElement('div');
@@ -6230,7 +5889,6 @@ function renderInspector() {
           : `${b.effective_context} (${b.ctx_source || 'ctx'})`;
       addKv('Context', ctxVal);
     }
-
     if (state.disclosure === 'forensic' && state.cloudPricingReference?.models?.length && m.prompt_eval_count != null) {
       const pTok = Number(m.prompt_eval_count) || 0;
       const oTok = Number(m.eval_count) || 0;
@@ -6241,8 +5899,6 @@ function renderInspector() {
     telCard.appendChild(dl);
     body.appendChild(telCard);
   }
-
-  // 5. Zero-Inference Evidence-Claim Ledger Card (when GOBLIN_LAB_EVIDENCE_LEDGER=1)
   const ledger = latestTurn?.disposition?.evidence_ledger;
   if (ledger && typeof ledger === 'object') {
     const ledCard = document.createElement('div');
@@ -6279,13 +5935,11 @@ function renderInspector() {
     body.appendChild(ledCard);
   }
 }
-
 function isNearBottom(threshold = 64) {
   const el = els.messagesScroll;
   if (!el) return true;
   return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
 }
-
 function updateJumpLatestVisibility() {
   if (!els.jumpLatestBtn) return;
   const shouldShow = state.userDetachedScroll && state.turns.length > 0 && !isNearBottom(64);
@@ -6294,7 +5948,6 @@ function updateJumpLatestVisibility() {
     els.jumpLatestBtn.textContent = isChatRunning(state.activeChatId) ? '↓ New output' : '↓ Jump to latest';
   }
 }
-
 function saveCurrentScroll(chatId = state.activeChatId) {
   if (!chatId || !els.messagesScroll) return;
   const detached = state.userDetachedScroll && !isNearBottom(64);
@@ -6305,22 +5958,20 @@ function saveCurrentScroll(chatId = state.activeChatId) {
   }
   saveScrollByChatToStorage();
 }
-
 async function ensureHardwareAdviceLoaded() {
   if (state.hardwareAdvice || state.hardwareAdviceLoading) return;
   state.hardwareAdviceLoading = true;
   try {
     state.hardwareAdvice = await api('/api/setup/hardware-advice');
-    if (isZeroModelSetupState()) {
+    const curModel = state.activeChat?.selected_model || els.modelSelect?.value || '';
+    if (isZeroModelSetupState() || isLegacyQwen25CoderModel(curModel)) {
       renderTranscript({ preserveScroll: true });
     }
   } catch {
-    // non-fatal
   } finally {
     state.hardwareAdviceLoading = false;
   }
 }
-
 async function runInteractiveLocalScan({ includeDownloads = false, silentFocus = false } = {}) {
   if (state.setupScanInFlight) return null;
   state.setupScanInFlight = true;
@@ -6329,40 +5980,28 @@ async function runInteractiveLocalScan({ includeDownloads = false, silentFocus =
   try {
     scan = await api('/api/setup/scan-local', {
       method: 'POST',
-      body: JSON.stringify({
-        include_downloads: Boolean(includeDownloads),
-        auto_connect: true,
-        chat_id: state.activeChatId || null,
-      }),
+      body: JSON.stringify({ include_downloads: Boolean(includeDownloads), auto_connect: true, chat_id: state.activeChatId || null }),
     });
     state.setupScanResult = scan;
     if (scan?.advice) state.hardwareAdvice = scan.advice;
+    if (!state.setupPullInFlight && (scan?.ready || scan?.can_pull_ollama)) {
+      state.setupPullStatus = ''; state.setupPullPercent = null; state.setupPullBytesText = '';
+    }
     const curProv = activeProvider();
     if (scan?.ready && scan.ready_provider && scan.ready_model) {
       await refreshModels(true, scan.ready_provider);
       const hc = state.activeChat?.id === state.activeChatId ? state.activeChat : null;
-      const allowBind =
-        Boolean(hc) &&
-        (!silentFocus
-          ? scan.ready_provider === curProv || curProv === 'ollama'
-          : !hc.selected_model && (hc.provider || 'ollama') === scan.ready_provider);
+      const allowBind = Boolean(hc) && (!silentFocus ? scan.ready_provider === curProv || curProv === 'ollama' : !hc.selected_model && (hc.provider || 'ollama') === scan.ready_provider);
       if (allowBind && state.activeChatId) {
-        await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ provider: scan.ready_provider, selected_model: scan.ready_model }),
-        }).catch(() => {});
+        await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, { method: 'PATCH', body: JSON.stringify({ provider: scan.ready_provider, selected_model: scan.ready_model }) }).catch(() => {});
         await syncActiveChat({ preserveScroll: true });
         setBanner(`✓ Found & connected to ${scan.ready_model} — ready to chat!`);
       } else if (!silentFocus && curProv === 'local_openai') {
-        setBanner(
-          `No server responded at ${state.localOpenAiUrl || '127.0.0.1:1234/v1'} — start your server or click "Switch to Local Ollama (${scan.ready_model} ready)" below.`,
-        );
+        setBanner(`No server responded at ${state.localOpenAiUrl || '127.0.0.1:1234/v1'} — start your server or click "Switch to Local Ollama (${scan.ready_model} ready)" below.`);
       }
     } else if (scan?.can_pull_ollama) {
       await refreshModels(true, 'ollama').catch(() => {});
-      if (!silentFocus) {
-        setBanner('✓ Local GPU engine is online — click a 1-click model download button below!');
-      }
+      if (!silentFocus) setBanner('✓ Local GPU engine is online — click a 1-click model download button below!');
     }
     return scan;
   } catch (err) {
@@ -6373,7 +6012,6 @@ async function runInteractiveLocalScan({ includeDownloads = false, silentFocus =
     if (!silentFocus || isZeroModelSetupState()) renderTranscript({ preserveScroll: true });
   }
 }
-
 function updateSetupPullProgressInDom() {
   const statusEl = document.getElementById('setup-pull-status-text');
   const progEl = document.getElementById('setup-pull-progress-bar');
@@ -6396,7 +6034,6 @@ function updateSetupPullProgressInDom() {
   }
   return true;
 }
-
 function cancelInAppOllamaPull({ clearQueue = false } = {}) {
   if (clearQueue) {
     state.setupPullQueue = [];
@@ -6405,13 +6042,11 @@ function cancelInAppOllamaPull({ clearQueue = false } = {}) {
     try {
       state.setupPullAbort.abort();
     } catch {
-      // ignore
     }
   } else if (clearQueue) {
     renderTranscript({ preserveScroll: true });
   }
 }
-
 function enqueueOrStartOllamaPull(modelTag, approxSizeGb = 0) {
   if (!modelTag) return;
   if (!state.setupPullInFlight) {
@@ -6441,7 +6076,6 @@ function enqueueOrStartOllamaPull(modelTag, approxSizeGb = 0) {
   state.setupPullQueue.push({ tag: modelTag, approxSizeGb: Number(approxSizeGb) || 0 });
   renderTranscript({ preserveScroll: true });
 }
-
 async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
   if (!modelTag) return;
   if (state.setupPullInFlight) {
@@ -6457,7 +6091,6 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
   state.setupPullBytesText = '';
   state.setupPullPercent = 0;
   renderTranscript({ preserveScroll: true });
-
   try {
     const res = await fetch('/api/ollama/pull', {
       method: 'POST',
@@ -6466,6 +6099,7 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
         model: modelTag,
         chat_id: state.activeChatId || null,
         auto_select: !state.activeChat?.selected_model,
+        ...(state.setupSelectedModelsDir ? { models_dir: state.setupSelectedModelsDir } : {}),
       }),
       signal: abortCtl.signal,
     });
@@ -6479,7 +6113,6 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
     let curEvent = 'message';
     let pullDoneModel = null;
     let pullFailedMsg = null;
-
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -6520,16 +6153,13 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
               pullFailedMsg = payload.error || 'Ollama pull failed.';
             }
           } catch {
-            // ignore partial SSE
           }
         }
       }
     }
-
     if (pullFailedMsg) {
       throw new Error(pullFailedMsg);
     }
-
     await refreshModels(true, 'ollama');
     if (state.activeChatId && pullDoneModel) {
       const shouldBindChat =
@@ -6557,6 +6187,8 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
       state.setupPullBytesText = '';
     } else {
       state.setupPullStatus = `Download failed: ${err?.message || 'Unable to pull model.'}`;
+      state.setupPullPercent = null;
+      state.setupPullBytesText = '';
       setBanner(state.setupPullStatus);
     }
   } finally {
@@ -6572,7 +6204,6 @@ async function startInAppOllamaPull(modelTag, approxSizeGb = 0) {
     }
   }
 }
-
 function openKeyDiscoveryModal() {
   const dlg = document.getElementById('key-discovery-dialog');
   if (!dlg) return;
@@ -6581,13 +6212,11 @@ function openKeyDiscoveryModal() {
     dlg.showModal();
   }
 }
-
 function renderKeyDiscoveryModalContent() {
   const dlg = document.getElementById('key-discovery-dialog');
   const content = document.getElementById('key-discovery-dialog-content');
   if (!dlg || !content) return;
   content.textContent = '';
-
   const leadRow = makeEl('div', { className: 'setup-discovered-top' });
   leadRow.append(
     makeEl(
@@ -6605,7 +6234,6 @@ function renderKeyDiscoveryModalContent() {
   rescanBtn.addEventListener('click', () => runExplicitKeyDiscovery({ openModal: true }));
   leadRow.appendChild(rescanBtn);
   content.appendChild(leadRow);
-
   if (state.setupKeyScanInFlight) {
     content.appendChild(
       makeEl(
@@ -6616,11 +6244,9 @@ function renderKeyDiscoveryModalContent() {
     );
     return;
   }
-
   if (state.setupKeyScanError) {
     content.appendChild(makeEl('p', { className: 'setup-warn-note' }, state.setupKeyScanError));
   }
-
   if (state.setupDiscoveredKeys.length === 0) {
     const emptyBox = makeEl('div', { className: 'setup-discovered-item' });
     emptyBox.append(
@@ -6701,7 +6327,6 @@ function renderKeyDiscoveryModalContent() {
         makeEl('span', { className: 'setup-rec-note' }, cand.source_label),
       );
       top.appendChild(meta);
-
       const acts = makeEl('div', { className: 'setup-rec-actions' });
       if (cand.adopted || cand.already_saved) {
         acts.appendChild(
@@ -6751,7 +6376,6 @@ function renderKeyDiscoveryModalContent() {
       }
       top.appendChild(acts);
       row.appendChild(top);
-
       if (cand.benefit_note) {
         row.appendChild(makeEl('p', { className: 'setup-benefit-note' }, `Improves: ${cand.benefit_note}`));
       }
@@ -6768,7 +6392,6 @@ function renderKeyDiscoveryModalContent() {
     }
     content.appendChild(list);
   }
-
   const footer = makeEl('div', { className: 'modal-actions' });
   const doneBtn = makeEl(
     'button',
@@ -6779,14 +6402,12 @@ function renderKeyDiscoveryModalContent() {
   footer.appendChild(doneBtn);
   content.appendChild(footer);
 }
-
 const keyDiscCloseX = document.getElementById('key-discovery-close-x');
 if (keyDiscCloseX) {
   keyDiscCloseX.addEventListener('click', () => {
     document.getElementById('key-discovery-dialog')?.close('close');
   });
 }
-
 async function runExplicitKeyDiscovery({ openModal = true } = {}) {
   if (state.setupKeyScanInFlight) {
     if (openModal) openKeyDiscoveryModal();
@@ -6822,7 +6443,6 @@ async function runExplicitKeyDiscovery({ openModal = true } = {}) {
     renderSettingsKeyAssistHost();
   }
 }
-
 async function testDiscoveredCandidate(candidateId) {
   const item = state.setupDiscoveredKeys.find((c) => c.candidate_id === candidateId);
   if (!item || item.testing) return;
@@ -6858,7 +6478,6 @@ async function testDiscoveredCandidate(candidateId) {
     renderKeyDiscoveryModalContent();
   }
 }
-
 async function resolveDiscoveredCandidate(candidateId, action = 'adopt') {
   const item = state.setupDiscoveredKeys.find((c) => c.candidate_id === candidateId);
   if (!item || item.saving) return;
@@ -6931,12 +6550,10 @@ async function resolveDiscoveredCandidate(candidateId, action = 'adopt') {
     renderSettingsKeyAssistHost();
   }
 }
-
 function buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice = false } = {}) {
   if (eagerHardwareAdvice) ensureHardwareAdviceLoaded();
   const wrap = makeEl('div', { className: 'setup-key-assist-host' });
   const bar = makeEl('div', { className: 'setup-key-assist-bar' });
-
   const findBtn = makeEl(
     'button',
     { className: 'btn-sm', attrs: { type: 'button', 'data-action': 'find-existing-keys' } },
@@ -6944,7 +6561,6 @@ function buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice = false } = 
   );
   findBtn.addEventListener('click', () => runExplicitKeyDiscovery({ openModal: true }));
   bar.appendChild(findBtn);
-
   const osCmd = state.hardwareAdvice?.os_keychain_command;
   if (osCmd?.command) {
     const copyCmdBtn = makeEl(
@@ -6961,7 +6577,6 @@ function buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice = false } = 
     bar.appendChild(copyCmdBtn);
   }
   wrap.appendChild(bar);
-
   if (state.setupShowKeychainCmd && osCmd?.command) {
     const cmdBox = makeEl('div', { className: 'setup-keychain-cmd-box' });
     cmdBox.append(
@@ -6975,17 +6590,14 @@ function buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice = false } = 
     );
     wrap.appendChild(cmdBox);
   }
-
   return wrap;
 }
-
 function renderSettingsKeyAssistHost() {
   const host = document.getElementById('settings-key-assist-host');
   if (!host) return;
   host.textContent = '';
   host.appendChild(buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice: state.activeView === 'settings' }));
 }
-
 function buildPullProgressBox() {
   if (!state.setupPullInFlight && !state.setupPullStatus && state.setupPullQueue.length === 0) {
     return null;
@@ -7048,7 +6660,6 @@ function buildPullProgressBox() {
   }
   return pullBox;
 }
-
 function buildGpuSpilloverBanner() {
   if (activeProvider() !== 'ollama' || !Array.isArray(state.runningModels) || state.runningModels.length === 0) {
     return null;
@@ -7096,7 +6707,23 @@ function buildGpuSpilloverBanner() {
   strip.appendChild(acts);
   return strip;
 }
-
+function buildLegacyQwen25UpgradeBanner() {
+  const activeModel = state.activeChat?.selected_model || els.modelSelect?.value || '';
+  if (activeProvider() === 'ollama' && isLegacyQwen25CoderModel(activeModel) && !state.hardwareAdvice) {
+    ensureHardwareAdviceLoaded();
+  }
+  return renderLegacyQwen25UpgradeNudge({
+    activeProviderName: activeProvider(),
+    activeModel,
+    advice: state.hardwareAdvice,
+    installedOllamaModels: state.providerModels.ollama || [],
+    pullInFlight: state.setupPullInFlight,
+    pullModel: state.setupPullModel,
+    makeEl,
+    onSwitchModel: (tag) => switchActiveChatToOllamaModel(tag),
+    onPullModel: (tag, approxGb) => enqueueOrStartOllamaPull(tag, approxGb),
+  });
+}
 async function startInstalledEngineFromCard(engine = '') {
   if (state.setupStartEngineInFlight) return;
   state.setupStartEngineInFlight = true;
@@ -7104,10 +6731,18 @@ async function startInstalledEngineFromCard(engine = '') {
   try {
     const scan = await api('/api/setup/start-local-engine', {
       method: 'POST',
-      body: JSON.stringify({ engine }),
+      body: JSON.stringify({
+        engine,
+        ...(state.setupSelectedModelsDir ? { models_dir: state.setupSelectedModelsDir } : {}),
+      }),
     });
     state.setupScanResult = scan;
     if (scan?.advice) state.hardwareAdvice = scan.advice;
+    if (!state.setupPullInFlight && (scan?.ready || scan?.can_pull_ollama)) {
+      state.setupPullStatus = '';
+      state.setupPullPercent = null;
+      state.setupPullBytesText = '';
+    }
     await refreshModels(true, 'ollama').catch(() => {});
     await refreshModels(true, 'local_openai').catch(() => {});
     if (scan?.ready && scan.ready_provider && scan.ready_model && state.activeChatId) {
@@ -7127,7 +6762,6 @@ async function startInstalledEngineFromCard(engine = '') {
     renderTranscript({ preserveScroll: true });
   }
 }
-
 async function switchActiveChatToOpenRouterCloud(optionalNewKey = '') {
   if (state.setupInlineKeySaving) return;
   const cleanKey = String(optionalNewKey || '').trim();
@@ -7148,6 +6782,7 @@ async function switchActiveChatToOpenRouterCloud(optionalNewKey = '') {
     await loadProviderModels('openrouter', { refresh: true }).catch(() => {});
     const orList = Array.isArray(state.providerModels?.openrouter) ? state.providerModels.openrouter : [];
     const preferredCloud = [
+      'deepseek/deepseek-v4.1-flash-1214',
       'deepseek/deepseek-v4.1-flash',
       'deepseek/deepseek-chat',
       'google/gemini-3.5-flash-lite',
@@ -7157,9 +6792,10 @@ async function switchActiveChatToOpenRouterCloud(optionalNewKey = '') {
     const chosenCloudModel =
       (state.settings?.default_provider === 'openrouter' && state.settings?.default_model) ||
       preferredCloud.find((id) => orList.some((m) => (m.name || m.id) === id)) ||
+      orList.find((m) => String(m.name || m.id || '').startsWith('deepseek/deepseek-v4.1-flash'))?.name ||
       orList[0]?.name ||
       orList[0]?.id ||
-      'deepseek/deepseek-v4.1-flash';
+      'deepseek/deepseek-v4.1-flash-1214';
     await api('/api/settings', {
       method: 'PATCH',
       body: JSON.stringify({ default_provider: 'openrouter', default_model: chosenCloudModel }),
@@ -7180,9 +6816,13 @@ async function switchActiveChatToOpenRouterCloud(optionalNewKey = '') {
     renderTranscript({ preserveScroll: true });
   }
 }
-
 async function switchActiveChatToOllamaModel(modelTag) {
   if (!modelTag) return;
+  if (!state.setupPullInFlight) {
+    state.setupPullStatus = '';
+    state.setupPullPercent = null;
+    state.setupPullBytesText = '';
+  }
   persistDefaultProviderAndModel('ollama', modelTag);
   if (state.activeChatId) {
     const updated = await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
@@ -7194,7 +6834,6 @@ async function switchActiveChatToOllamaModel(modelTag) {
   }
   setBanner(`Connected to Local Ollama (${modelTag}) — ready to chat!`);
 }
-
 function buildHardwareSetupCard() {
   ensureHardwareAdviceLoaded();
   const curProv = activeProvider();
@@ -7215,8 +6854,6 @@ function buildHardwareSetupCard() {
     className: 'setup-advisor-card',
     attrs: { 'aria-label': 'Hardware and Model Setup Advisor' },
   });
-
-  // Dedicated, zero-confusion card when user explicitly picked Local Server (:1234 / :8080) while offline!
   if (curProv === 'local_openai') {
     const hdr = makeEl('div', { className: 'setup-card-header' });
     const titleWrap = makeEl('span', { className: 'vool-label-with-help' });
@@ -7238,7 +6875,6 @@ function buildHardwareSetupCard() {
           : 'No OpenAI-compatible server responded on :1234 or :8080. Switch to Local Ollama for 1-click in-app model downloads, or point VOOL to your running local server URL below.',
       ),
     );
-
     const lsBox = makeEl('div', { className: 'setup-local-server-box' });
     const primaryRow = makeEl('div', { className: 'setup-actions-row' });
     if (installedOllamaModels.length > 0) {
@@ -7267,7 +6903,6 @@ function buildHardwareSetupCard() {
       });
       primaryRow.appendChild(backOllamaBtn);
     }
-
     const lmInstalled = installedApps.find((a) => a.engine === 'lmstudio');
     if (lmInstalled) {
       const startLmBtn = makeEl(
@@ -7316,7 +6951,6 @@ function buildHardwareSetupCard() {
         'Quick setup: 1) Install & open LM Studio (.dmg) → 2) Download any MLX/GGUF model & turn Developer → Local Server (:1234) ON → 3) Click Test & Connect below.',
       ),
     );
-
     const urlRow = makeEl('div', { className: 'setup-url-inline-row' });
     const urlInput = makeEl('input', {
       type: 'url',
@@ -7360,7 +6994,6 @@ function buildHardwareSetupCard() {
     card.appendChild(lsBox);
     return card;
   }
-
   const hdr = makeEl('div', { className: 'setup-card-header' });
   const titleWrap = makeEl('span', { className: 'vool-label-with-help' });
   titleWrap.append(
@@ -7378,7 +7011,6 @@ function buildHardwareSetupCard() {
   );
   hdr.append(titleWrap, hdrRight);
   card.appendChild(hdr);
-
   card.appendChild(
     makeEl(
       'p',
@@ -7388,7 +7020,6 @@ function buildHardwareSetupCard() {
         : 'Click Download & Start on any hardware-matched model below for 1-click silent in-chat GPU engine + model setup ($0, 100% private on your device) — or connect OpenRouter Cloud instantaneously.',
     ),
   );
-
   const choices = Array.isArray(advice?.pull_choices) && advice.pull_choices.length > 0
     ? advice.pull_choices
     : advice?.recommendations
@@ -7415,9 +7046,67 @@ function buildHardwareSetupCard() {
           },
         ]
       : [];
-
   if (choices.length > 0) {
-    const grid = makeEl('div', { className: 'setup-recs-grid' });
+    const storageDrives = Array.isArray(state.setupScanResult?.storage_drives) ? state.setupScanResult.storage_drives : [];
+    const activeDriveWarn = state.setupScanResult?.active_models_drive_warning || null;
+    if (storageDrives.length > 1 || activeDriveWarn) {
+      const recDrive = storageDrives.find((d) => d.recommended) || storageDrives.find((d) => !d.is_slow_hdd) || storageDrives[0] || null;
+      const activeHdd = storageDrives.find((d) => d.is_active && d.is_slow_hdd) || null;
+      if (!state.setupSelectedModelsDir || (storageDrives.length > 0 && !storageDrives.some((d) => d.models_dir === state.setupSelectedModelsDir))) {
+        state.setupSelectedModelsDir = (!state.setupUserPickedDrive && activeHdd ? activeHdd.models_dir : recDrive?.models_dir) || '';
+      }
+      const driveBox = makeEl('div', { className: 'setup-drive-picker-box' });
+      const hddWarnBanner = makeEl('div', {
+        className: 'setup-hdd-warning-banner hidden',
+        attrs: { id: 'setup-hdd-warning-banner', role: 'alert' },
+      });
+      const hddWarnText = makeEl('span', { className: 'setup-hdd-warning-text' });
+      hddWarnBanner.appendChild(hddWarnText);
+      if (recDrive && !recDrive.is_slow_hdd) {
+        const fastSwitchBtn = makeEl(
+          'button',
+          { className: 'btn-primary-sm', attrs: { type: 'button', 'data-action': 'switch-recommended-ssd' } },
+          `Switch to ${recDrive.drive} ${recDrive.media_type} ★`,
+        );
+        fastSwitchBtn.addEventListener('click', () => {
+          state.setupSelectedModelsDir = recDrive.models_dir;
+          state.setupUserPickedDrive = true;
+          renderTranscript({ preserveScroll: true });
+        });
+        hddWarnBanner.appendChild(fastSwitchBtn);
+      }
+      const syncHddWarningBanner = (chosenDir) => {
+        const curEntry = storageDrives.find((d) => d.models_dir === chosenDir) || null;
+        const showWarn = Boolean(curEntry?.is_slow_hdd || (!state.setupUserPickedDrive && activeDriveWarn));
+        hddWarnBanner.classList.toggle('hidden', !showWarn);
+        if (showWarn) {
+          hddWarnText.textContent = `⚠️ ${curEntry?.warning || activeDriveWarn || 'Spinning HDD selected — model cold loads take ~60–115s vs ~14s on SSD. Switch to SSD for 5× faster startup.'}`;
+        }
+      };
+      if (storageDrives.length > 0) {
+        const pickerRow = makeEl('div', { className: 'setup-drive-picker-row' });
+        pickerRow.appendChild(makeEl('label', { className: 'field-label', attrs: { for: 'setup-model-drive-select' } }, 'Model Storage Drive'));
+        const driveSel = makeEl('select', {
+          className: 'text-input mono setup-drive-select',
+          attrs: { id: 'setup-model-drive-select', 'aria-label': 'Select model storage drive' },
+        });
+        for (const drv of storageDrives) {
+          const opt = makeEl('option', { value: drv.models_dir }, drv.label || `${drv.models_dir} · ${drv.media_type}`);
+          if (drv.models_dir === state.setupSelectedModelsDir) opt.selected = true;
+          driveSel.appendChild(opt);
+        }
+        driveSel.addEventListener('change', () => {
+          state.setupSelectedModelsDir = driveSel.value;
+          state.setupUserPickedDrive = true;
+          syncHddWarningBanner(driveSel.value);
+        });
+        pickerRow.appendChild(driveSel);
+        driveBox.appendChild(pickerRow);
+      }
+      syncHddWarningBanner(state.setupSelectedModelsDir);
+      driveBox.appendChild(hddWarnBanner);
+      card.appendChild(driveBox);
+    }
     const renderPullOrQueueButton = (tag, approxGb, isPrimary) => {
       const alreadyInstalled = installedOllamaLower.has(String(tag || '').toLowerCase());
       if (alreadyInstalled) {
@@ -7454,45 +7143,15 @@ function buildHardwareSetupCard() {
       btn.addEventListener('click', () => enqueueOrStartOllamaPull(tag, approxGb));
       return btn;
     };
-
-    for (const choice of choices) {
-      const boxClass = choice.primary
-        ? 'setup-rec-box is-best'
-        : choice.optional_heavy
-          ? 'setup-rec-box is-optional-heavy'
-          : 'setup-rec-box';
-      const box = makeEl('div', { className: boxClass });
-      box.append(
-        makeEl('span', { className: 'setup-rec-kicker' }, choice.badge),
-        makeEl('span', { className: 'setup-rec-tag' }, `${choice.tag} (~${choice.approx_size_gb} GB)`),
-        makeEl('span', { className: 'setup-rec-note' }, choice.note),
-      );
-      const recActs = makeEl('div', { className: 'setup-rec-actions' });
-      recActs.appendChild(renderPullOrQueueButton(choice.tag, choice.approx_size_gb, Boolean(choice.primary)));
-      if (choice.alternate_tag) {
-        recActs.appendChild(
-          renderPullOrQueueButton(
-            choice.alternate_tag,
-            choice.alternate_size_gb || choice.approx_size_gb,
-            false,
-          ),
-        );
-      }
-      box.appendChild(recActs);
-      grid.appendChild(box);
-    }
-    card.appendChild(grid);
+    card.appendChild(renderLocalGearChoicesSection({ advice, choices, makeEl, renderPullOrQueueButton }));
   }
-
   const inlinePullBox = buildPullProgressBox();
   if (inlinePullBox) {
     card.appendChild(inlinePullBox);
   }
-
   if (advice?.low_disk_warning) {
     card.appendChild(makeEl('p', { className: 'setup-warn-note' }, advice.low_disk_warning));
   }
-
   const actionsRow = makeEl('div', { className: 'setup-actions-row' });
   if (!ollamaDaemonUp && installedApps.length > 0) {
     for (const appInfo of installedApps) {
@@ -7508,7 +7167,6 @@ function buildHardwareSetupCard() {
       actionsRow.appendChild(startEngineBtn);
     }
   }
-
   if (!ollamaDaemonUp) {
     const directOllamaHref = advice?.links?.ollama_direct || advice?.links?.ollama || 'https://ollama.com/download';
     actionsRow.appendChild(
@@ -7522,7 +7180,6 @@ function buildHardwareSetupCard() {
       ),
     );
   }
-
   const scanBtn = makeEl(
     'button',
     {
@@ -7534,7 +7191,6 @@ function buildHardwareSetupCard() {
   scanBtn.disabled = state.setupScanInFlight || state.setupPullInFlight;
   scanBtn.addEventListener('click', () => runInteractiveLocalScan({ includeDownloads: true }));
   actionsRow.appendChild(scanBtn);
-
   if (state.setupScanInFlight) {
     const livePill = makeEl('span', {
       className: 'setup-scan-pill is-scanning',
@@ -7558,8 +7214,6 @@ function buildHardwareSetupCard() {
     actionsRow.appendChild(donePill);
   }
   card.appendChild(actionsRow);
-
-  // Explicit single-provider key row on Setup Card (zero key-spraying + ? Keychain security popover)
   const cloudRow = makeEl('div', { className: 'setup-cloud-inline-row' });
   if (state.openRouterConfigured) {
     const useCloudBtn = makeEl(
@@ -7627,26 +7281,26 @@ function buildHardwareSetupCard() {
   }
   card.appendChild(cloudRow);
   card.appendChild(buildKeyDiscoveryAndTerminalControls({ eagerHardwareAdvice: true }));
-
   if (state.setupScanResult?.summary_message && !ollamaDaemonUp) {
     card.appendChild(
       makeEl('p', { className: 'setup-scan-status' }, state.setupScanResult.summary_message.replace(/\*\*/g, '')),
     );
   }
-
   return card;
 }
-
 function renderTranscript({ preserveScroll = false, restoreSavedScroll = false } = {}) {
   const prevScrollTop = els.messagesScroll ? els.messagesScroll.scrollTop : 0;
   const wasDetached = preserveScroll && state.userDetachedScroll;
   const savedScroll = restoreSavedScroll && state.activeChatId ? state.scrollByChat[state.activeChatId] : null;
-
   els.messagesInner.textContent = '';
   const showSetupAdvisor = isZeroModelSetupState();
   const gpuSpillBanner = buildGpuSpilloverBanner();
   if (gpuSpillBanner) {
     els.messagesInner.appendChild(gpuSpillBanner);
+  }
+  const legacyQwenBanner = buildLegacyQwen25UpgradeBanner();
+  if (legacyQwenBanner) {
+    els.messagesInner.appendChild(legacyQwenBanner);
   }
   if (!showSetupAdvisor && (state.setupPullInFlight || state.setupPullQueue.length > 0)) {
     const bgPull = buildPullProgressBox();
@@ -7676,7 +7330,6 @@ function renderTranscript({ preserveScroll = false, restoreSavedScroll = false }
     renderCloudChatMeter();
     return;
   }
-
   for (const turn of state.turns) {
     els.messagesInner.appendChild(buildTurnElement(turn));
   }
@@ -7698,7 +7351,6 @@ function renderTranscript({ preserveScroll = false, restoreSavedScroll = false }
     scrollToBottom({ force: !preserveScroll });
   }
 }
-
 function scrollToBottom({ force = false } = {}) {
   if (!els.messagesScroll) return;
   if (!force && state.userDetachedScroll) {
@@ -7709,7 +7361,6 @@ function scrollToBottom({ force = false } = {}) {
   state.userDetachedScroll = false;
   updateJumpLatestVisibility();
 }
-
 function updateComposerState() {
   const chatId = state.activeChatId;
   const running = isChatRunning(chatId);
@@ -7719,18 +7370,16 @@ function updateComposerState() {
   const prov = activeProvider();
   const provChatModels = (state.providerModels[prov] || []).filter((m) => !m.is_embedding);
   const providerReady =
-    prov === 'openrouter'
-      ? state.openRouterConfigured
-      : prov === 'local_openai'
-        ? state.localOpenAiOk && provChatModels.length > 0
-        : state.ollamaOk && provChatModels.length > 0;
+    prov === 'vool_cloud'
+      ? isVoolSparkUsable()
+      : prov === 'openrouter'
+        ? state.openRouterConfigured
+        : prov === 'local_openai'
+          ? state.localOpenAiOk && provChatModels.length > 0
+          : state.ollamaOk && provChatModels.length > 0;
   const zeroModelSetupIntercept = isZeroModelSetupState();
   const hasDraftOrAtt =
     Boolean(els.composerInput?.value?.trim()) || getUnqueuedPendingAttachments().length > 0;
-
-  // Keep composer always editable; while ANY turn owns THIS chat (streaming, executing effect,
-  // waiting_approval, needs_continuation, or queued for slot), normal Send/Enter deterministically
-  // queues FIFO and Stop / Cancel Pending / Cancel Queued + Stop & Send Now stay clear for THIS chat!
   const queueInsteadOfSend = Boolean(running || waitingApproval || queuedForSlot);
   els.sendBtn.classList.remove('hidden');
   els.sendBtn.textContent = queueInsteadOfSend ? t('composer.queue') : t('composer.send');
@@ -7753,32 +7402,42 @@ function updateComposerState() {
     : queuedForSlot
       ? 'Cancel this chat’s queued request before dispatch (never cancels other chats)'
       : 'Immediately cancel the pending approval in this chat without executing';
+  const uploadsBusy = Number(state.uploadsInFlight || 0) > 0;
   if (els.stopAndSendBtn) {
     const showStopAndSend = (running || waitingApproval || hasPausedContinuationOwner()) && hasDraftOrAtt && !state.stopAndSendInFlight;
     els.stopAndSendBtn.classList.toggle('hidden', !showStopAndSend);
-    els.stopAndSendBtn.disabled = !providerReady || !els.modelSelect.value || state.stopAndSendInFlight;
+    els.stopAndSendBtn.disabled = uploadsBusy || !providerReady || !els.modelSelect.value || state.stopAndSendInFlight;
   }
+  const vcUnfundedIntercept = prov === 'vool_cloud' && !isVoolSparkUsable();
   els.attachBtn.disabled = !chatId;
-  els.sendBtn.disabled = zeroModelSetupIntercept
-    ? !chatId || (ownerActive && !hasDraftOrAtt)
-    : !providerReady ||
-      !els.modelSelect.value ||
-      (ownerActive && !hasDraftOrAtt);
+  if (uploadsBusy) {
+    els.sendBtn.title = 'Waiting for attachment upload to finish…';
+  }
+  els.sendBtn.disabled =
+    uploadsBusy ||
+    ((zeroModelSetupIntercept || vcUnfundedIntercept)
+      ? !chatId || (ownerActive && !hasDraftOrAtt)
+      : !providerReady || !els.modelSelect.value || (ownerActive && !hasDraftOrAtt));
   if (els.copyAllBtn) els.copyAllBtn.disabled = !chatId;
 }
-
 async function loadProviderModels(provider, { refresh = false } = {}) {
   return refreshModels(Boolean(refresh), provider);
 }
-
 async function refreshModels(forceRefresh = false, providerOverride = null) {
   const prov = providerOverride || activeProvider();
   try {
     const data = await api(`/api/models?provider=${encodeURIComponent(prov)}${forceRefresh ? '&refresh=1' : ''}`);
     state.milestoneBEnabled = Boolean(data.milestone_b_enabled);
     state.openRouterConfigured = Boolean(data.openrouter_configured);
-
-    if (prov === 'ollama') {
+    if (data.vool_cloud_configured !== undefined) state.voolCloudConfigured = Boolean(data.vool_cloud_configured);
+    if (prov === 'vool_cloud') {
+      state.voolCloudError = data.error || null;
+      state.providerModels.vool_cloud = Array.isArray(data.models) ? data.models : [];
+      if (state.voolCloudConfigured) await refreshVoolCloudFuelStatus().catch(() => {});
+      else state.voolCloudPass = null;
+      syncVoolSparkStateBanner();
+      updateComposerState();
+    } else if (prov === 'ollama') {
       state.ollamaOk = Boolean(data.ok);
       state.ollamaError = data.error || null;
       state.ollamaUrl = data.ollama_url || '';
@@ -7786,7 +7445,6 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
       if (data.local_openai_url) state.localOpenAiUrl = data.local_openai_url;
       state.providerModels.ollama = Array.isArray(data.models) ? data.models : [];
       state.runningModels = Array.isArray(data.running) ? data.running : [];
-
       if (!state.ollamaOk) {
         if (!isZeroModelSetupState()) {
           setBanner(
@@ -7841,7 +7499,6 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
         setBanner('');
       }
     }
-
     renderModelSelector();
     renderToolsHeader();
     renderPendingAttachments();
@@ -7861,7 +7518,6 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
     });
   }
 }
-
 async function loadChats({ selectId = null } = {}) {
   const data = await api('/api/chats');
   state.chats = data.chats || [];
@@ -7884,7 +7540,6 @@ async function loadChats({ selectId = null } = {}) {
   }
   await selectChat(targetId);
 }
-
 async function refreshChatsListOnly() {
   try {
     const chatsData = await api('/api/chats');
@@ -7900,12 +7555,9 @@ async function refreshChatsListOnly() {
     renderExplorer();
     renderStatusBar();
   } catch {
-    // ignore transient poll errors
   }
 }
-
 let pendingSyncPreserveScroll = true;
-
 function scheduleActiveChatSync({ preserveScroll = true, delayMs = 40 } = {}) {
   if (!preserveScroll) pendingSyncPreserveScroll = false;
   if (state.pendingActiveSyncTimer) return;
@@ -7916,7 +7568,6 @@ function scheduleActiveChatSync({ preserveScroll = true, delayMs = 40 } = {}) {
     syncActiveChat({ preserveScroll: usePreserve }).catch(() => {});
   }, delayMs);
 }
-
 async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = false } = {}) {
   const targetChatId = state.activeChatId;
   if (!targetChatId) return;
@@ -7929,7 +7580,6 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
       api(`/api/chats/${encodeURIComponent(targetChatId)}`),
     ]);
   } catch (err) {
-    // Guard against stale/deleted chat selected across tabs or reload: fall back cleanly to a valid chat!
     if (reqSeq !== state.syncSeq || state.activeChatId !== targetChatId) return;
     if (err?.status === 404 || /not found/i.test(String(err?.message || ''))) {
       delete state.scrollByChat[targetChatId];
@@ -7941,9 +7591,7 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
     }
     throw err;
   }
-  // Guard against rapid A->B->C switching: discard stale out-of-order responses!
   if (reqSeq !== state.syncSeq || state.activeChatId !== targetChatId) return;
-
   state.chats = chatsData.chats || [];
   if (chatsData.scheduler) state.scheduler = chatsData.scheduler;
   for (const c of state.chats) {
@@ -7952,7 +7600,6 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   if (activeData.runtime_state) {
     state.chatRuntimeById[targetChatId] = activeData.runtime_state;
   }
-
   state.activeChat = activeData.chat;
   state.configuredIdentity = activeData.configured_identity || { assistant_name: null, user_name: null };
   state.turns = activeData.turns || [];
@@ -7971,8 +7618,6 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   state.pendingAttachments = activeData.pending_attachments || [];
   state.attachmentsByTurn = activeData.attachments_by_turn || {};
   state.queuePausedByChat[targetChatId] = Boolean(activeData.queue_paused);
-
-  // Restore server's live streaming snapshot seamlessly when navigating back or reloading mid-stream!
   if (activeData.live_turn && activeData.live_turn.chat_id === targetChatId) {
     state.liveTurnsByChat[targetChatId] = activeData.live_turn;
     const lt = activeData.live_turn;
@@ -8011,7 +7656,6 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   } else if (!isChatRunning(targetChatId)) {
     delete state.liveTurnsByChat[targetChatId];
   }
-
   if (Array.isArray(activeData.queue_items)) {
     const serverMapped = activeData.queue_items.map((sq) => ({
       id: sq.id,
@@ -8030,9 +7674,10 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
     state.liveShellOutputs = {};
     clearTransientBanner('streaming_guard');
   }
-
   if (state.activeChat.provider === 'openrouter' && state.providerModels.openrouter.length === 0 && state.openRouterConfigured) {
     await refreshModels(false, 'openrouter');
+  } else if (state.activeChat.provider === 'vool_cloud' && state.providerModels.vool_cloud.length === 0) {
+    await refreshModels(false, 'vool_cloud');
   }
   renderExplorer();
   renderModelSelector();
@@ -8044,9 +7689,7 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   updateComposerState();
   await refreshWorkspaceSideData();
 }
-
 async function selectChat(chatId) {
-  // Unrestricted navigation: NEVER block switching chats while another chat is generating, queued, or awaiting approval!
   if (state.pendingActiveSyncTimer) {
     clearTimeout(state.pendingActiveSyncTimer);
     state.pendingActiveSyncTimer = null;
@@ -8071,9 +7714,7 @@ async function selectChat(chatId) {
   await syncActiveChat({ preserveScroll: false, restoreSavedScroll: true });
   if (state.activeView === 'chat' && !IS_EMBED) els.composerInput.focus();
 }
-
 async function createNewChat() {
-  // Unrestricted New Chat: always available even while background chats stream, queue, or wait for approval!
   saveCurrentDraft();
   const prov = activeProvider() || state.settings?.default_provider || 'ollama';
   const preferredModel = state.activeChat?.selected_model || els.modelSelect.value || state.settings?.default_model || null;
@@ -8087,13 +7728,30 @@ async function createNewChat() {
   applyShellLayout();
   await loadChats({ selectId: data.chat.id });
 }
-
 async function uploadFiles(fileList) {
   if (!fileList?.length) return;
   if (!state.activeChatId) await createNewChat();
   if (!state.activeChatId) return;
   const targetChatId = state.activeChatId;
   for (const file of Array.from(fileList)) {
+    const lowerName = String(file.name || '').toLowerCase();
+    const mime = String(file.type || '').toLowerCase();
+    const isImg = mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp|svg)$/i.test(lowerName);
+    const isAv =
+      mime.startsWith('audio/') ||
+      mime.startsWith('video/') ||
+      /\.(?:mp3|wav|m4a|ogg|flac|mp4|webm|mov)$/i.test(lowerName);
+    const maxBytes = isAv ? 25 * 1024 * 1024 : isImg ? 20 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (typeof file.size === 'number' && file.size > maxBytes) {
+      setBanner(
+        `Attachment "${file.name}" (${formatBytes(file.size)}) exceeds the ${formatBytes(maxBytes)} size limit for this format.`,
+        { isError: true },
+      );
+      continue;
+    }
+    state.uploadsInFlight = Math.max(0, Number(state.uploadsInFlight || 0)) + 1;
+    renderPendingAttachments();
+    updateComposerState();
     try {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
@@ -8117,7 +7775,17 @@ async function uploadFiles(fileList) {
         }
       }
     } catch (err) {
-      setBanner(`Attachment "${file.name}" failed: ${err.message}`);
+      const cleanMsg =
+        err?.status === 413 || /413|too large|payload/i.test(String(err?.message || ''))
+          ? `File exceeds the local upload size limit (${formatBytes(maxBytes)}).`
+          : err.message;
+      setBanner(`Attachment "${file.name}" failed: ${cleanMsg}`, { isError: true });
+    } finally {
+      state.uploadsInFlight = Math.max(0, Number(state.uploadsInFlight || 0) - 1);
+      if (state.activeChatId === targetChatId) {
+        renderPendingAttachments();
+        updateComposerState();
+      }
     }
   }
   if (state.activeChatId === targetChatId) {
@@ -8128,7 +7796,6 @@ async function uploadFiles(fileList) {
     }
   }
 }
-
 function openDeleteDialog(chat) {
   els.deleteDialogBody.textContent = `Permanently delete "${chat.title}" and its local message history & attachments?`;
   els.deleteDialog.returnValue = '';
@@ -8159,11 +7826,9 @@ function openDeleteDialog(chat) {
     { once: true },
   );
 }
-
 let activeRenameChat = null;
 let renameSubmitting = false;
 let renameTriggerEl = null;
-
 function restoreRenameFocus(chatId = null) {
   if (renameTriggerEl && renameTriggerEl.isConnected) {
     renameTriggerEl.focus();
@@ -8176,7 +7841,6 @@ function restoreRenameFocus(chatId = null) {
     if (rowBtn) rowBtn.focus();
   }
 }
-
 if (els.renameInput) {
   els.renameInput.addEventListener('input', () => {
     els.renameInput.setCustomValidity('');
@@ -8199,14 +7863,12 @@ if (els.renameInput) {
     }
   });
 }
-
 if (els.renameCancelBtn) {
   els.renameCancelBtn.addEventListener('click', () => {
     if (renameSubmitting) return;
     els.renameDialog.close('cancel');
   });
 }
-
 if (els.renameForm) {
   els.renameForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -8239,7 +7901,6 @@ if (els.renameForm) {
     }
   });
 }
-
 if (els.renameDialog) {
   els.renameDialog.addEventListener('cancel', (e) => {
     if (renameSubmitting) {
@@ -8258,7 +7919,6 @@ if (els.renameDialog) {
     }
   });
 }
-
 function openRenameDialog(chat, triggerEl = null) {
   activeRenameChat = chat;
   renameTriggerEl = triggerEl || document.activeElement || null;
@@ -8272,12 +7932,10 @@ function openRenameDialog(chat, triggerEl = null) {
   els.renameInput.focus();
   els.renameInput.select();
 }
-
 async function openWorkspaceDialog() {
   if (!state.activeChat) return;
   const content = els.workspaceDialogContent;
   content.textContent = '';
-
   content.appendChild(
     makeEl(
       'div',
@@ -8291,8 +7949,6 @@ async function openWorkspaceDialog() {
         : `No folder bound yet.\nPrivate scratch folder base: ${state.paths?.workspace_base || '(private per-chat folder)'}`,
     ),
   );
-
-  // Scoped per-chat permission mode controls (Ask / Trust workspace / YOLO — this workspace)
   const modeField = makeEl('div', { className: 'field' });
   modeField.appendChild(makeEl('span', { className: 'field-label' }, 'Workspace permission mode (scoped strictly to this chat root; never shell or external paths)'));
   const modeGroup = makeEl('div', { className: 'workspace-mode-group' });
@@ -8307,7 +7963,6 @@ async function openWorkspaceDialog() {
   vaultDelCheck.checked = Boolean(state.workspaceGrant?.allow_vault_delete);
   const vaultDelLabel = makeEl('label', { className: 'field-inline' }, '');
   vaultDelLabel.append(vaultDelCheck, makeEl('span', {}, ' Also allow recoverable vault delete in YOLO'));
-
   const setGrantMode = async (nextMode) => {
     if (nextMode === 'ask') {
       await api(`/api/chats/${encodeURIComponent(state.activeChat.id)}/workspace-grant`, { method: 'DELETE' });
@@ -8323,7 +7978,6 @@ async function openWorkspaceDialog() {
     await syncActiveChat();
     openWorkspaceDialog();
   };
-
   for (const [key, label] of [
     ['ask', 'Ask (default)'],
     ['trust_workspace', 'Trust workspace'],
@@ -8343,24 +7997,25 @@ async function openWorkspaceDialog() {
   }
   modeField.append(modeGroup, vaultDelLabel);
   content.appendChild(modeField);
-
   const form = document.createElement('form');
   form.className = 'modal-form';
-
+  const curWs = String(state.activeChat.workspace_root || '');
+  const normWsSlash = (s) => String(s || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const wsNorm = normWsSlash(curWs), baseNorm = normWsSlash(state.paths?.workspace_base || '');
+  const isInsideScratchBase = Boolean(curWs && baseNorm && (wsNorm.toLowerCase() === baseNorm.toLowerCase() || wsNorm.toLowerCase().startsWith(`${baseNorm.toLowerCase()}/`)));
+  const isExternalBoundWs = Boolean(curWs && (!baseNorm ? !/\/workspaces\/chat-[a-z0-9_-]+$/i.test(wsNorm) : !isInsideScratchBase));
+  const defaultScratchName = `chat-${state.activeChat.id.slice(-8)}`;
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'text-input';
   input.id = 'workspace-folder-input';
-  input.value = state.activeChat.workspace_root
-    ? state.activeChat.workspace_root.split('/').pop()
-    : `chat-${state.activeChat.id.slice(-8)}`;
-
+  input.value = curWs && !isExternalBoundWs ? (curWs.split(/[\\/]+/).filter(Boolean).pop() || defaultScratchName) : defaultScratchName;
   const absInput = document.createElement('input');
   absInput.type = 'text';
   absInput.className = 'text-input';
   absInput.id = 'workspace-abs-input';
-  absInput.placeholder = '/Users/.../my-project (leave blank to use private scratch folder above)';
-
+  absInput.value = isExternalBoundWs ? curWs : '';
+  absInput.placeholder = 'Select or paste folder path (leave blank to use private scratch folder above)';
   const l1 = makeEl('label', { className: 'field' });
   l1.append(makeEl('span', { className: 'field-label' }, 'Private per-chat scratch folder name'), input);
   const l2 = makeEl('div', { className: 'field' });
@@ -8383,7 +8038,6 @@ async function openWorkspaceDialog() {
     makeEl('label', { className: 'field-label', htmlFor: 'workspace-abs-input' }, 'Or select/paste any folder on this machine (revokes prior edits grant)'),
     absRow,
   );
-
   const actions = makeEl('div', { className: 'modal-actions' });
   if (state.workspaceGrant) {
     const revokeBtn = makeEl('button', { type: 'button', className: 'btn-danger-sm' }, 'Revoke workspace edits grant');
@@ -8397,7 +8051,6 @@ async function openWorkspaceDialog() {
   const closeBtn = makeEl('button', { type: 'button', className: 'btn-sm' }, 'Close');
   closeBtn.addEventListener('click', () => els.workspaceDialog.close());
   actions.append(closeBtn, makeEl('button', { type: 'submit', className: 'btn-primary-sm' }, 'Use workspace'));
-
   form.append(l1, l2, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -8417,27 +8070,22 @@ async function openWorkspaceDialog() {
   content.appendChild(form);
   els.workspaceDialog.showModal();
 }
-
 async function renderMemoryView() {
   const content = els.memoryViewContent;
   content.textContent = '';
-
-  // 0. Global Rules (Applies to ALL chats — Local & Cloud, 0 tokens when empty)
   try {
     const rulesRes = await api('/api/rules');
     const rules = Array.isArray(rulesRes.rules) ? rulesRes.rules : [];
     const activeCount = rules.filter((r) => r.enabled).length;
-
     const rulesSec = makeEl('section', { className: 'settings-group', id: 'global-rules-section' });
     rulesSec.appendChild(makeEl('h2', {}, `Global Rules (${activeCount} active)`));
     rulesSec.appendChild(
       makeEl(
         'p',
         { className: 'field-help' },
-        'Global Rules are followed in every chat — both Local and Cloud (0 prompt tokens when empty). Private personal memory below still remains local-only under exclude_all. You can also tell VOOL "add this to my rules: …" in any chat.',
+        'Global Rules are followed in every chat — both Local and Cloud (0 prompt tokens when empty). Local Memory (KYU — what VOOL remembers) below remains local-only under exclude_all. You can also tell VOOL "add this to my rules: …" in any chat.',
       ),
     );
-
     const ruleForm = document.createElement('form');
     ruleForm.className = 'global-rules-form';
     const ruleInput = makeEl('input', {
@@ -8464,7 +8112,6 @@ async function renderMemoryView() {
       }
     });
     rulesSec.append(ruleForm, ruleErr);
-
     const rulesList = makeEl('div', { className: 'global-rules-list', id: 'global-rules-list' });
     if (rules.length === 0) {
       rulesList.appendChild(
@@ -8503,17 +8150,13 @@ async function renderMemoryView() {
     rulesSec.appendChild(rulesList);
     content.appendChild(rulesSec);
   } catch {
-    // non-fatal
   }
-
   if (state.labFlags?.continuity) {
     const profile = await api('/api/continuity/profile');
     const sg = profile.scaling_guarantees || {};
     const pol = profile.policies || {};
-
-    // 1. O(1) Constant-Cost Scaling Guarantees Strip
     const scaleSec = makeEl('section', { className: 'settings-group', id: 'o1-scaling-section' });
-    scaleSec.appendChild(makeEl('h2', {}, 'O(1) Personal Continuity & Scaling Guarantees'));
+    scaleSec.appendChild(makeEl('h2', {}, 'Local Memory (KYU) — What VOOL Remembers'));
     scaleSec.appendChild(
       makeEl(
         'p',
@@ -8533,8 +8176,6 @@ async function renderMemoryView() {
     addTile('Active Stored', String(sg.total_active_entries ?? (profile.entries || []).length), 'o1-tile-total');
     addTile('Indexed Tokens', String(sg.indexed_token_rows ?? 0), 'o1-tile-tokens');
     scaleSec.appendChild(bar);
-
-    // 2. Policy Controls (Immediate persistence)
     const polGrid = makeEl('div', { className: 'settings-grid' });
     const buildPolicySelect = (id, label, key, value, opts) => {
       const wrap = makeEl('label', { className: 'field' });
@@ -8580,8 +8221,6 @@ async function renderMemoryView() {
       ]),
     );
     scaleSec.appendChild(polGrid);
-
-    // Scoped cloud-memory consent status & revocation controls (default OFF; sensitive & follow-ups never leave device)
     const consentRow = makeEl('div', { className: 'field-hint', id: 'cloud-consent-status-row' });
     if (pol.cloud_memory_consent_expired) {
       consentRow.textContent =
@@ -8596,7 +8235,6 @@ async function renderMemoryView() {
         'Default privacy active (exclude_all): cloud providers never receive local memory values, keys, existence, or counts.';
     }
     scaleSec.appendChild(consentRow);
-
     if (pol.cloud_memory_policy === 'ordinary_only') {
       const consentActions = makeEl('div', { className: 'modal-actions modal-actions-start' });
       const ttlBtn24 = makeEl('button', { type: 'button', className: 'btn-sm', id: 'cloud-consent-24h-btn' }, 'Scope for 24h');
@@ -8620,8 +8258,6 @@ async function renderMemoryView() {
       consentActions.append(ttlBtn24, revokeBtn);
       scaleSec.appendChild(consentActions);
     }
-
-    // Export / Reset actions
     const actRow = makeEl('div', { className: 'modal-actions modal-actions-start' });
     const exportBtn = makeEl('button', { type: 'button', className: 'btn-sm', id: 'export-profile-btn' }, 'Export Profile JSON');
     exportBtn.addEventListener('click', async () => {
@@ -8644,8 +8280,6 @@ async function renderMemoryView() {
     actRow.append(exportBtn, resetBtn);
     scaleSec.appendChild(actRow);
     content.appendChild(scaleSec);
-
-    // 3. Add Explicit Profile Entry
     const addGroup = makeEl('section', { className: 'settings-group' });
     addGroup.appendChild(makeEl('h2', {}, 'Add Explicit Profile Entry'));
     const form = document.createElement('form');
@@ -8679,8 +8313,6 @@ async function renderMemoryView() {
     });
     addGroup.appendChild(form);
     content.appendChild(addGroup);
-
-    // 4. Active Profile Entries
     const entries = profile.entries || [];
     const list = makeEl('section', { className: 'settings-group', id: 'memory-entries-list' });
     list.appendChild(makeEl('h2', {}, `Active Profile Entries (${entries.length})`));
@@ -8711,8 +8343,6 @@ async function renderMemoryView() {
       }
     }
     content.appendChild(list);
-
-    // 5. Opted-In Follow-ups
     const followups = profile.followups || [];
     const fupSec = makeEl('section', { className: 'settings-group', id: 'followups-section' });
     fupSec.appendChild(makeEl('h2', {}, `Opted-In Follow-Ups (${followups.length})`));
@@ -8749,8 +8379,6 @@ async function renderMemoryView() {
       }
     }
     content.appendChild(fupSec);
-
-    // 6. Topic Suppression Boundaries ("Don't ask again")
     const sups = profile.suppressions || [];
     const supSec = makeEl('section', { className: 'settings-group', id: 'suppressions-section' });
     supSec.appendChild(makeEl('h2', {}, `Suppressed Topics ("Don't Ask Again") (${sups.length})`));
@@ -8788,7 +8416,6 @@ async function renderMemoryView() {
         'Explicit owner-stated preferences only. Zero background extraction. Forgetting removes the active preference and does not erase past chat transcripts.',
       ),
     );
-
     const addGroup = makeEl('section', { className: 'settings-group' });
     addGroup.appendChild(makeEl('h2', {}, 'Add Explicit Preference'));
     const form = document.createElement('form');
@@ -8807,7 +8434,6 @@ async function renderMemoryView() {
     });
     addGroup.appendChild(form);
     content.appendChild(addGroup);
-
     const list = makeEl('section', { className: 'settings-group', id: 'memory-entries-list' });
     list.appendChild(makeEl('h2', {}, `Active Preferences (${data.entries.length})`));
     if (!data.entries.length) {
@@ -8833,8 +8459,6 @@ async function renderMemoryView() {
     }
     content.appendChild(list);
   }
-
-  // Live Runtime Self-Awareness Snapshot (when GOBLIN_LAB_SELF_AWARENESS=1)
   if (state.labFlags?.selfAwareness) {
     try {
       const q = state.activeChatId ? `?chat_id=${encodeURIComponent(state.activeChatId)}` : '';
@@ -8851,11 +8475,9 @@ async function renderMemoryView() {
       selfSec.appendChild(makeEl('pre', { className: 'diag-pre mono', id: 'self-awareness-pre' }, JSON.stringify(selfData.self, null, 2)));
       content.appendChild(selfSec);
     } catch {
-      // non-fatal
     }
   }
 }
-
 function updateProviderStatusPill() {
   const applyPill = (pill, labelEl, cls, label, title) => {
     if (!pill || !labelEl) return;
@@ -8864,99 +8486,32 @@ function updateProviderStatusPill() {
     labelEl.textContent = label;
     pill.title = title;
   };
-
   const prov = activeProvider();
   const storageDesc = state.secretsStatus?.storage || 'OS Keychain';
   const orCount = (state.providerModels.openrouter || []).length;
   const ollamaCount = (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length;
   const localOpenAiCount = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding).length;
-
-  if (prov === 'openrouter') {
-    if (!state.openRouterConfigured) {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-warn',
-        t('topbar.status.key_needed'),
-        'OpenRouter API key not set — click to add it in Settings',
-      );
-    } else if (state.openRouterError) {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-err',
-        t('topbar.status.error'),
-        `OpenRouter error: ${state.openRouterError} (click to retry)`,
-      );
-    } else {
-      const mInfo = orCount > 0 ? ` · ${orCount} models loaded` : '';
-      const pqReady = Boolean(state.postQuantum?.pq_tls_supported);
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-ok',
-        pqReady ? t('topbar.status.ready_pq') : t('topbar.status.connected'),
-        pqReady
-          ? `TLS 1.3 · Post-Quantum Hybrid Key Exchange (X25519MLKEM768 · NIST FIPS 203) — Protects cloud prompts against Harvest-Now-Decrypt-Later capture · OpenRouter (${storageDesc})${mInfo}`
-          : `OpenRouter connected (${storageDesc})${mInfo} · Click to refresh`,
-      );
-    }
+  const vcFact = getVoolSparkFactState(), vcInactive = vcFact !== 'active' && vcFact !== 'error';
+  els.providerStatusPill?.classList.toggle('hidden', prov === 'vool_cloud' && vcInactive);
+  if (prov === 'vool_cloud') {
+    if (vcFact === 'error') applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.error'), `VOOL Spark error: ${state.voolCloudError}`);
+    else if (vcInactive) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-warn', 'Get VOOL Spark', 'Click to open VOOL Spark');
+    else { const pqReady = Boolean(state.postQuantum?.pq_tls_supported); applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', pqReady ? t('topbar.status.ready_pq') : t('topbar.status.connected'), `VOOL Spark active (${storageDesc}) · VOOL Mind ready · PQ-TLS · Local Memory (KYU) scrubbed by default`); }
+  } else if (prov === 'openrouter') {
+    if (!state.openRouterConfigured) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-warn', t('topbar.status.key_needed'), 'OpenRouter API key not set — click to add it in Settings');
+    else if (state.openRouterError) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.error'), `OpenRouter error: ${state.openRouterError} (click to retry)`);
+    else { const mInfo = orCount > 0 ? ` · ${orCount} models loaded` : '', pqReady = Boolean(state.postQuantum?.pq_tls_supported); applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', pqReady ? t('topbar.status.ready_pq') : t('topbar.status.connected'), pqReady ? `TLS 1.3 · Post-Quantum Hybrid Key Exchange (X25519MLKEM768 · NIST FIPS 203) — Protects cloud prompts against Harvest-Now-Decrypt-Later capture · OpenRouter (${storageDesc})${mInfo}` : `OpenRouter connected (${storageDesc})${mInfo} · Click to refresh`); }
   } else if (prov === 'local_openai') {
-    if (state.localOpenAiOk && localOpenAiCount > 0) {
-      const engineName = state.localOpenAiUrl.includes(':1234') ? 'LM Studio' : 'Local Server';
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-ok',
-        t('topbar.status.ready'),
-        `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · ${engineName} (${state.localOpenAiUrl}) · ${localOpenAiCount} model${localOpenAiCount === 1 ? '' : 's'}`,
-      );
-    } else if (state.localOpenAiOk) {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-warn',
-        t('topbar.status.no_model'),
-        `Local server (${state.localOpenAiUrl}) running with 0 models loaded · Click to refresh`,
-      );
-    } else {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-err',
-        t('topbar.status.offline'),
-        `LM Studio / llama-server unreachable (${state.localOpenAiUrl}) · Click to retry`,
-      );
-    }
+    const engineName = state.localOpenAiUrl.includes(':1234') ? 'LM Studio' : 'Local Server';
+    if (state.localOpenAiOk && localOpenAiCount > 0) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', t('topbar.status.ready'), `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · ${engineName} (${state.localOpenAiUrl}) · ${localOpenAiCount} model${localOpenAiCount === 1 ? '' : 's'}`);
+    else if (state.localOpenAiOk) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-warn', t('topbar.status.no_model'), `Local server (${state.localOpenAiUrl}) running with 0 models loaded · Click to refresh`);
+    else applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.offline'), `LM Studio / llama-server unreachable (${state.localOpenAiUrl}) · Click to retry`);
   } else {
-    if (state.ollamaOk) {
-      const ver = state.ollamaVersion ? ` v${state.ollamaVersion}` : '';
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-ok',
-        t('topbar.status.ready'),
-        `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · Local Ollama${ver} · ${ollamaCount} chat model${ollamaCount === 1 ? '' : 's'}`,
-      );
-    } else if (state.ollamaError) {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-err',
-        t('topbar.status.offline'),
-        `Local Ollama unreachable: ${state.ollamaError} · Click to retry`,
-      );
-    } else {
-      applyPill(
-        els.providerStatusPill,
-        els.providerStatusLabel,
-        'is-pending',
-        t('topbar.status.checking'),
-        'Checking local Ollama connection…',
-      );
-    }
+    const ver = state.ollamaVersion ? ` v${state.ollamaVersion}` : '';
+    if (state.ollamaOk) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', t('topbar.status.ready'), `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · Local Ollama${ver} · ${ollamaCount} chat model${ollamaCount === 1 ? '' : 's'}`);
+    else if (state.ollamaError) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.offline'), `Local Ollama unreachable: ${state.ollamaError} · Click to retry`);
+    else applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-pending', t('topbar.status.checking'), 'Checking local Ollama connection…');
   }
-
   if (state.openRouterConfigured) {
     applyPill(
       els.orSettingsStatusPill,
@@ -8975,8 +8530,8 @@ function updateProviderStatusPill() {
     );
   }
 }
-
 const SECRET_PROVIDER_CATALOG = [
+  { key: 'vool_cloud_token', label: 'VOOL Spark', shortLabel: 'VOOL Spark (vool_cp_…)', statusField: 'vool_cloud_token', placeholder: 'vool_cp_… (saved safely in OS Keychain)' },
   { key: 'openrouter_api_key', label: 'OpenRouter Cloud', shortLabel: 'OpenRouter Cloud (300+ Models)', statusField: 'openrouter_api_key', placeholder: 'sk-or-v1-… (saved safely in OS Keychain)' },
   { key: 'exa_api_key', label: 'Exa AI Search', shortLabel: 'Exa AI Search (Neural Highlights)', statusField: 'exa_api_key', placeholder: 'Exa API key (saved safely in OS Keychain)' },
   { key: 'brave_search_api_key', label: 'Brave Search', shortLabel: 'Brave Search API (Web)', statusField: 'brave_search_api_key', placeholder: 'BSA… Brave Search API key (OS Keychain)' },
@@ -8985,7 +8540,6 @@ const SECRET_PROVIDER_CATALOG = [
   { key: 'phone_telegram_bot_token', label: 'Telegram Bot', shortLabel: 'Telegram Bot Token (Phone Push)', statusField: 'phone_telegram_bot_token', placeholder: '123456789:ABC-… (OS Keychain)' },
   { key: 'custom_ext', label: 'Custom Skill Key', shortLabel: 'Custom Skill Secret (ext:skill:VAR)', statusField: null, placeholder: 'Secret value (stored in Blind Skill Vault · 0 external calls)' },
 ];
-
 function resolveDirectLocalServerDownloadUrl(advice = state.hardwareAdvice) {
   if (advice?.links?.lmstudio_binary) return advice.links.lmstudio_binary;
   const ua = navigator.userAgent || '';
@@ -8994,179 +8548,155 @@ function resolveDirectLocalServerDownloadUrl(advice = state.hardwareAdvice) {
   if (/Win/i.test(ua)) return 'https://lmstudio.ai/download/latest/win32/x64';
   return 'https://github.com/ggml-org/llama.cpp/releases/latest';
 }
-
+function renderSettingsModelStorageBox() {
+  const box = $id('settings-model-storage-box');
+  if (!box) return;
+  box.textContent = '';
+  const storageDrives = (Array.isArray(state.modelStorage?.storage_drives) && state.modelStorage.storage_drives.length > 0 ? state.modelStorage.storage_drives : state.setupScanResult?.storage_drives) || [];
+  if (!storageDrives.length) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const activeWarn = state.modelStorage?.active_models_drive_warning ?? state.setupScanResult?.active_models_drive_warning ?? null;
+  const recDrive = storageDrives.find((d) => d.recommended) || storageDrives.find((d) => !d.is_slow_hdd) || storageDrives[0];
+  const activeDrive = storageDrives.find((d) => d.is_active) || null;
+  let chosenDir = (state.setupSelectedModelsDir && storageDrives.some((d) => d.models_dir === state.setupSelectedModelsDir) ? state.setupSelectedModelsDir : '') || state.modelStorage?.active_models_dir || activeDrive?.models_dir || recDrive?.models_dir || '';
+  state.setupSelectedModelsDir = chosenDir;
+  const pickerRow = makeEl('div', { className: 'setup-drive-picker-row' });
+  pickerRow.appendChild(makeEl('label', { className: 'field-label', attrs: { for: 'settings-model-drive-select' } }, 'Local Model Storage Drive'));
+  const driveSel = makeEl('select', { className: 'text-input mono setup-drive-select', attrs: { id: 'settings-model-drive-select', 'aria-label': 'Select local model storage drive' } });
+  for (const drv of storageDrives) {
+    const opt = makeEl('option', { value: drv.models_dir }, drv.label || `${drv.models_dir} · ${drv.media_type}`);
+    if (drv.models_dir === chosenDir) opt.selected = true;
+    driveSel.appendChild(opt);
+  }
+  pickerRow.appendChild(driveSel);
+  box.appendChild(pickerRow);
+  const hddWarnBanner = makeEl('div', { className: 'setup-hdd-warning-banner hidden', attrs: { id: 'settings-hdd-warning-banner', role: 'alert' } });
+  const hddWarnText = makeEl('span', { className: 'setup-hdd-warning-text' });
+  hddWarnBanner.appendChild(hddWarnText);
+  const statusEl = makeEl('p', { className: 'field-help mono', attrs: { id: 'settings-model-drive-status', role: 'status', 'aria-live': 'polite' } });
+  const syncWarn = (dirVal, serverWarn = undefined) => {
+    const curEntry = storageDrives.find((d) => d.models_dir === dirVal) || null;
+    const effWarn = curEntry?.is_slow_hdd ? (curEntry.warning || serverWarn || activeWarn) : (serverWarn !== undefined ? serverWarn : null);
+    const showWarn = Boolean(curEntry?.is_slow_hdd || effWarn);
+    hddWarnBanner.classList.toggle('hidden', !showWarn);
+    if (showWarn) hddWarnText.textContent = `⚠️ ${effWarn || 'Spinning HDD selected — model cold loads take ~60–115s vs ~14s on SSD. Switch to SSD for 5× faster startup.'}`;
+  };
+  const applyDriveChoice = async (nextDir) => {
+    if (!nextDir) return;
+    chosenDir = nextDir; driveSel.value = nextDir; state.setupSelectedModelsDir = nextDir; state.setupUserPickedDrive = true;
+    syncWarn(nextDir); statusEl.textContent = `Saving preferred model storage drive (${nextDir})…`;
+    try {
+      const res = await api('/api/setup/model-storage-drive', { method: 'POST', body: JSON.stringify({ models_dir: nextDir }) });
+      state.modelStorage = { storage_drives: res.storage_drives || storageDrives, active_models_dir: res.active_models_dir || nextDir, active_models_drive_warning: res.active_models_drive_warning || null };
+      if (state.setupScanResult) Object.assign(state.setupScanResult, state.modelStorage);
+      syncWarn(nextDir, res.active_models_drive_warning || null);
+      statusEl.textContent = `✓ Preferred local model storage saved: ${res.models_dir || nextDir}${res.restarted ? ' (local Ollama restarted on selected drive)' : ''}.`;
+      if (isZeroModelSetupState()) renderTranscript({ preserveScroll: true });
+    } catch (err) { statusEl.textContent = `✗ ${err?.message || 'Failed updating model storage drive.'}`; }
+  };
+  if (recDrive && !recDrive.is_slow_hdd) {
+    const fastSwitchBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button', id: 'settings-switch-ssd-btn', 'data-action': 'switch-recommended-ssd' } }, `Switch to ${recDrive.drive} ${recDrive.media_type} ★`);
+    fastSwitchBtn.addEventListener('click', () => applyDriveChoice(recDrive.models_dir));
+    hddWarnBanner.appendChild(fastSwitchBtn);
+  }
+  driveSel.addEventListener('change', () => applyDriveChoice(driveSel.value));
+  syncWarn(chosenDir, activeWarn);
+  box.append(hddWarnBanner, statusEl);
+}
 function renderSettingsLocalServerInstallRow(localServerReady) {
   const row = document.getElementById('settings-local-server-install-row');
   if (!row) return;
   row.textContent = '';
-  if (localServerReady) {
-    row.classList.add('hidden');
-    return;
-  }
+  if (localServerReady) { row.classList.add('hidden'); return; }
   ensureHardwareAdviceLoaded();
   row.classList.remove('hidden');
   const installedApps = Array.isArray(state.setupScanResult?.installed_apps) ? state.setupScanResult.installed_apps : [];
   const lmInstalled = installedApps.find((a) => a.engine === 'lmstudio');
-  row.appendChild(
-    makeEl(
-      'span',
-      { className: 'setup-rec-note' },
-      'Want optional Apple MLX / llama.cpp Local Server (:1234 / :8080)?',
-    ),
-  );
+  row.appendChild(makeEl('span', { className: 'setup-rec-note' }, 'Want optional Apple MLX / llama.cpp Local Server (:1234 / :8080)?'));
   if (lmInstalled) {
     const startBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, `▶ Start Installed ${lmInstalled.name}`);
     startBtn.addEventListener('click', () => startInstalledEngineFromCard('lmstudio'));
     row.appendChild(startBtn);
   } else {
     const directUrl = resolveDirectLocalServerDownloadUrl(state.hardwareAdvice);
-    const dlTxt = directUrl.includes('/darwin/arm64')
-      ? '⬇ Direct Download LM Studio (.dmg · :1234) ↗'
-      : directUrl.includes('/linux/')
-        ? '⬇ Direct Download LM Studio (.AppImage · :1234) ↗'
-        : '⬇ Direct Download Local Server (:1234 / :8080) ↗';
-    row.appendChild(
-      makeEl(
-        'a',
-        { className: 'setup-link-chip', attrs: { href: directUrl, target: '_blank', rel: 'noopener noreferrer' } },
-        dlTxt,
-      ),
-    );
+    const dlTxt = directUrl.includes('/darwin/arm64') ? '⬇ Direct Download LM Studio (.dmg · :1234) ↗' : directUrl.includes('/linux/') ? '⬇ Direct Download LM Studio (.AppImage · :1234) ↗' : '⬇ Direct Download Local Server (:1234 / :8080) ↗';
+    row.appendChild(makeEl('a', { className: 'setup-link-chip', attrs: { href: directUrl, target: '_blank', rel: 'noopener noreferrer' } }, dlTxt));
   }
   const checkBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button', id: 'settings-probe-local-server-btn' } }, '↻ Check Server (:1234 / :8080)');
   checkBtn.addEventListener('click', async () => {
-    await refreshModels(true, 'local_openai');
-    syncProviderSelectLabels();
-    if (state.localOpenAiOk) {
-      setBanner(`Connected to Local Server (${state.localOpenAiUrl}) — you can now select it as default!`);
-    } else {
-      setBanner(`No server running on ${state.localOpenAiUrl || '127.0.0.1:1234/v1'} yet — install/start it and click Check Server.`);
-    }
+    await refreshModels(true, 'local_openai'); syncProviderSelectLabels();
+    setBanner(state.localOpenAiOk ? `Connected to Local Server (${state.localOpenAiUrl}) — you can now select it as default!` : `No server running on ${state.localOpenAiUrl || '127.0.0.1:1234/v1'} yet — install/start it and click Check Server.`);
   });
   row.appendChild(checkBtn);
 }
-
 function syncProviderSelectLabels() {
   const ollamaCount = (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length;
   const localOpenAiCount = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding).length;
   const localServerReady = Boolean(state.localOpenAiOk && localOpenAiCount > 0);
   const topOllamaOpt = els.providerSelect?.querySelector('option[value="ollama"]');
   const topLocalOpt = els.providerSelect?.querySelector('option[value="local_openai"]');
+  const topHybridOpt = els.providerSelect?.querySelector('option[value="vool_hybrid"]');
+  const topVcOpt = els.providerSelect?.querySelector('option[value="vool_cloud"]');
   const topOrOpt = els.providerSelect?.querySelector('option[value="openrouter"]');
-  if (topOllamaOpt) {
-    topOllamaOpt.textContent =
-      state.ollamaOk && ollamaCount > 0
-        ? `Local Ollama (${ollamaCount} ready)`
-        : 'Local Ollama';
+  if (topVcOpt) topVcOpt.textContent = getVoolSparkSelectLabel();
+  if (topHybridOpt) {
+    const hasAnyLocal = (state.ollamaOk && ollamaCount > 0) || localServerReady;
+    const bothReady = hasAnyLocal && isVoolSparkUsable();
+    topHybridOpt.hidden = !(bothReady || state.activeChat?.routing_mode === 'vool_hybrid');
+    topHybridOpt.textContent = bothReady ? 'VOOL Hybrid ($0 Local + VOOL Mind · Ready)' : 'VOOL Hybrid (Local $0 + VOOL Mind)';
   }
-  if (topLocalOpt) {
-    topLocalOpt.textContent = localServerReady
-      ? `Local Server :1234/:8080 (${localOpenAiCount} ready)`
-      : state.localOpenAiOk
-        ? 'Local Server :1234/:8080 (0 models)'
-        : 'Local Server :1234/:8080 (Not running)';
-  }
-  if (topOrOpt) {
-    topOrOpt.textContent = state.openRouterConfigured ? 'OpenRouter (Cloud)' : 'OpenRouter (Cloud · Add key)';
-  }
-
+  if (topOllamaOpt) topOllamaOpt.textContent = state.ollamaOk && ollamaCount > 0 ? `Local Ollama (${ollamaCount} ready)` : 'Local Ollama';
+  if (topLocalOpt) topLocalOpt.textContent = localServerReady ? `Local Server :1234/:8080 (${localOpenAiCount} ready)` : state.localOpenAiOk ? 'Local Server :1234/:8080 (0 models)' : 'Local Server :1234/:8080 (Not running)';
+  if (topOrOpt) topOrOpt.textContent = state.openRouterConfigured ? 'OpenRouter (Cloud)' : 'OpenRouter (Cloud · Add key)';
   if (els.settingDefaultProvider) {
     const setOllama = els.settingDefaultProvider.querySelector('option[value="ollama"]');
     const setLocal = els.settingDefaultProvider.querySelector('option[value="local_openai"]');
+    const setVc = els.settingDefaultProvider.querySelector('option[value="vool_cloud"]');
     const setOr = els.settingDefaultProvider.querySelector('option[value="openrouter"]');
-    if (setOllama) {
-      setOllama.textContent =
-        state.ollamaOk && ollamaCount > 0
-          ? `Local Ollama — Ready (${ollamaCount} local model${ollamaCount === 1 ? '' : 's'} installed)`
-          : 'Local Ollama (private, on your device)';
-    }
+    if (setVc) setVc.textContent = isVoolSparkUsable() ? 'VOOL Spark — Active (VOOL Mind · Saved in Keychain)' : `${getVoolSparkSelectLabel()} (Zero Keys · $5 / $15)`;
+    if (setOllama) setOllama.textContent = state.ollamaOk && ollamaCount > 0 ? `Local Ollama — Ready (${ollamaCount} local model${ollamaCount === 1 ? '' : 's'} installed)` : 'Local Ollama (private, on your device)';
     if (setLocal) {
-      const keepEnabled = localServerReady || state.settings?.default_provider === 'local_openai';
-      setLocal.disabled = !keepEnabled;
-      setLocal.textContent = localServerReady
-        ? `Local Server (:1234 / :8080) — Ready (${localOpenAiCount} model${localOpenAiCount === 1 ? '' : 's'})`
-        : 'Local Server (:1234 / :8080) — Not running (start server first to set as default)';
+      setLocal.disabled = !(localServerReady || state.settings?.default_provider === 'local_openai');
+      setLocal.textContent = localServerReady ? `Local Server (:1234 / :8080) — Ready (${localOpenAiCount} model${localOpenAiCount === 1 ? '' : 's'})` : 'Local Server (:1234 / :8080) — Not running (start server first to set as default)';
     }
     if (setOr) {
-      const keepOrEnabled = state.openRouterConfigured || state.settings?.default_provider === 'openrouter';
-      setOr.disabled = !keepOrEnabled;
-      setOr.textContent = state.openRouterConfigured
-        ? 'OpenRouter Cloud — Ready (API key saved in Keychain)'
-        : 'OpenRouter Cloud — Save an OpenRouter key below first';
+      setOr.disabled = !(state.openRouterConfigured || state.settings?.default_provider === 'openrouter');
+      setOr.textContent = state.openRouterConfigured ? 'OpenRouter Cloud — Ready (API key saved in Keychain)' : 'OpenRouter Cloud — Save an OpenRouter key below first';
     }
     const hintEl = document.getElementById('setting-default-provider-hint');
-    if (hintEl) {
-      hintEl.textContent = !localServerReady
-        ? 'Local Ollama is your active 1-click local engine. Advanced Local Server (:1234 / :8080) unlocks automatically whenever a local server is running.'
-        : 'Choose whether new chats start privately on your computer or use OpenRouter cloud models.';
-    }
+    if (hintEl) hintEl.textContent = !localServerReady ? 'Local Ollama is your active 1-click local engine. Advanced Local Server (:1234 / :8080) unlocks automatically whenever a local server is running.' : 'Choose whether new chats start privately on your computer or use OpenRouter cloud models.';
     renderSettingsLocalServerInstallRow(localServerReady);
   }
 }
-
 function getSelectedSettingsSecretKey() {
   const rawSel = els.secretProviderSelect?.value || 'openrouter_api_key';
-  if (rawSel === 'custom_ext') {
-    return (els.secretCustomExtName?.value || '').trim();
-  }
-  return rawSel;
+  return rawSel === 'custom_ext' ? (els.secretCustomExtName?.value || '').trim() : rawSel;
 }
-
 function isSecretConfiguredInStatus(secretKey) {
   const st = state.secretsStatus;
   if (!st || !secretKey) return false;
-  if (secretKey === 'ext:fal-media:FAL_KEY') {
-    return Boolean(st.fal_media_key || (st.configured_extension_keys || []).includes(secretKey));
-  }
-  if (secretKey.startsWith('ext:')) {
-    return Boolean((st.configured_extension_keys || []).includes(secretKey));
-  }
-  return Boolean(st[secretKey]);
+  if (secretKey === 'ext:fal-media:FAL_KEY') return Boolean(st.fal_media_key || (st.configured_extension_keys || []).includes(secretKey));
+  return secretKey.startsWith('ext:') ? Boolean((st.configured_extension_keys || []).includes(secretKey)) : Boolean(st[secretKey]);
 }
-
 function syncSelectedSecretProviderUi() {
   const rawSel = els.secretProviderSelect?.value || 'openrouter_api_key';
   const spec = SECRET_PROVIDER_CATALOG.find((p) => p.key === rawSel) || SECRET_PROVIDER_CATALOG[0];
-  if (els.secretCustomExtName) {
-    els.secretCustomExtName.classList.toggle('hidden', rawSel !== 'custom_ext');
-  }
-  const effKey = getSelectedSettingsSecretKey();
-  const isSaved = isSecretConfiguredInStatus(effKey);
-  if (els.openRouterKeyInput) {
-    els.openRouterKeyInput.placeholder = isSaved
-      ? `Saved in ${state.secretsStatus?.storage || 'OS Keychain'} — paste new key to replace`
-      : spec.placeholder;
-  }
+  els.secretCustomExtName?.classList.toggle('hidden', rawSel !== 'custom_ext');
+  const isSaved = isSecretConfiguredInStatus(getSelectedSettingsSecretKey());
+  if (els.openRouterKeyInput) els.openRouterKeyInput.placeholder = isSaved ? `Saved in ${state.secretsStatus?.storage || 'OS Keychain'} — paste new key to replace` : spec.placeholder;
   if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = '';
 }
-
 function renderConfiguredKeyPills() {
-  const host = els.configuredKeysPills;
-  const st = state.secretsStatus;
+  const host = els.configuredKeysPills, st = state.secretsStatus;
   if (!host || !st) return;
   host.textContent = '';
   for (const item of SECRET_PROVIDER_CATALOG.filter((p) => p.key !== 'custom_ext')) {
     const saved = isSecretConfiguredInStatus(item.key);
-    const pill = makeEl(
-      'button',
-      {
-        type: 'button',
-        className: `configured-key-pill${saved ? ' is-saved' : ''}`,
-        attrs: { title: `Select ${item.label} in the key bar above` },
-      },
-      `${saved ? '✓' : '○'} ${item.label}: ${saved ? 'Saved in Keychain' : 'Not set'}`,
-    );
-    pill.addEventListener('click', () => {
-      if (els.secretProviderSelect) {
-        els.secretProviderSelect.value = item.key;
-        syncSelectedSecretProviderUi();
-        els.openRouterKeyInput?.focus();
-      }
-    });
+    const pill = makeEl('button', { type: 'button', className: `configured-key-pill${saved ? ' is-saved' : ''}`, attrs: { title: `Select ${item.label} in the key bar above` } }, `${saved ? '✓' : '○'} ${item.label}: ${saved ? 'Saved in Keychain' : 'Not set'}`);
+    pill.addEventListener('click', () => { if (els.secretProviderSelect) { els.secretProviderSelect.value = item.key; syncSelectedSecretProviderUi(); els.openRouterKeyInput?.focus(); } });
     host.appendChild(pill);
   }
 }
-
 async function verifyAndSaveExplicitSecret({ secretKey, rawValue, statusNode = null } = {}) {
   const cleanKey = String(secretKey || '').trim();
   const cleanVal = String(rawValue || '').trim();
@@ -9235,60 +8765,34 @@ async function verifyAndSaveExplicitSecret({ secretKey, rawValue, statusNode = n
     return false;
   }
 }
-
 function updateSecretsStatusUi() {
   const st = state.secretsStatus;
   if (!st) return;
   const hasOr = Boolean(st.openrouter_api_key);
-  const savedCount = ['openrouter_api_key', 'exa_api_key', 'brave_search_api_key', 'tavily_api_key', 'ext:fal-media:FAL_KEY', 'phone_telegram_bot_token'].filter(
-    (k) => isSecretConfiguredInStatus(k),
-  ).length;
+  const savedCount = ['openrouter_api_key', 'exa_api_key', 'brave_search_api_key', 'tavily_api_key', 'ext:fal-media:FAL_KEY', 'phone_telegram_bot_token'].filter((k) => isSecretConfiguredInStatus(k)).length;
   els.openRouterKeyStatus.textContent = `Stored in ${st.storage} (${savedCount} provider key${savedCount === 1 ? '' : 's'} saved) — VOOL checks only the exact provider you pick above.`;
   state.openRouterConfigured = hasOr;
-  syncSelectedSecretProviderUi();
-  renderConfiguredKeyPills();
+  state.voolCloudConfigured = Boolean(st.vool_cloud_token);
+  syncSelectedSecretProviderUi(); renderConfiguredKeyPills(); renderVoolCloudFuelPill();
+  if (state.voolCloudConfigured && !state.voolCloudPass) refreshVoolCloudFuelStatus().catch(() => {});
   if (els.phonePushStatus) {
-    const hasNtfy = Boolean(st.phone_ntfy_topic);
-    const hasTg = Boolean(st.phone_telegram_bot_token && st.phone_telegram_chat_id);
+    const hasNtfy = Boolean(st.phone_ntfy_topic), hasTg = Boolean(st.phone_telegram_bot_token && st.phone_telegram_chat_id);
     els.phonePushStatus.textContent = `Keychain status (${st.storage}): ntfy topic ${hasNtfy ? 'saved' : 'not set'} · Telegram ${hasTg ? 'saved' : 'not set'}.`;
   }
-  if (els.phoneNtfyTopicInput) {
-    els.phoneNtfyTopicInput.placeholder = st.phone_ntfy_topic ? 'Saved in Keychain — paste to replace' : 'ntfy secret topic (saved in OS Keychain)';
-  }
-  if (els.phoneTgTokenInput) {
-    els.phoneTgTokenInput.placeholder = st.phone_telegram_bot_token ? 'Bot token saved in Keychain' : 'Telegram Bot Token (OS Keychain)';
-  }
-  if (els.phoneTgChatInput) {
-    els.phoneTgChatInput.placeholder = st.phone_telegram_chat_id ? 'Chat ID saved in Keychain' : 'Telegram Chat ID (OS Keychain)';
-  }
-  updateProviderStatusPill();
-  syncProviderSelectLabels();
-  renderSettingsKeyAssistHost();
+  if (els.phoneNtfyTopicInput) els.phoneNtfyTopicInput.placeholder = st.phone_ntfy_topic ? 'Saved in Keychain — paste to replace' : 'ntfy secret topic (saved in OS Keychain)';
+  if (els.phoneTgTokenInput) els.phoneTgTokenInput.placeholder = st.phone_telegram_bot_token ? 'Bot token saved in Keychain' : 'Telegram Bot Token (OS Keychain)';
+  if (els.phoneTgChatInput) els.phoneTgChatInput.placeholder = st.phone_telegram_chat_id ? 'Chat ID saved in Keychain' : 'Telegram Chat ID (OS Keychain)';
+  updateProviderStatusPill(); syncProviderSelectLabels(); renderSettingsKeyAssistHost();
 }
-
 function applySettingsTabUi() {
-  const sq = state.settingsFilter.trim().toLowerCase();
-  const labels = {
-    model: t('settings.tab.model'),
-    tools: t('settings.tab.tools'),
-    extensions: t('settings.tab.extensions'),
-    privacy: t('settings.tab.privacy'),
-    diagnostics: t('settings.tab.diagnostics'),
-  };
-  const prefix = t('settings.heading_prefix');
-  els.settingsViewHeading.textContent = sq
-    ? `${prefix} · "${sq}"`
-    : `${prefix} · ${labels[state.activeSettingsTab] || t('settings.tab.model')}`;
-
-  els.railExtensionsBtn?.classList.toggle(
-    'is-active',
-    state.activeView === 'settings' && state.activeSettingsTab === 'extensions',
-  );
+  const sq = state.settingsFilter.trim().toLowerCase(), prefix = t('settings.heading_prefix');
+  const labels = { model: t('settings.tab.model'), tools: t('settings.tab.tools'), extensions: t('settings.tab.extensions'), privacy: t('settings.tab.privacy'), diagnostics: t('settings.tab.diagnostics') };
+  els.settingsViewHeading.textContent = sq ? `${prefix} · "${sq}"` : `${prefix} · ${labels[state.activeSettingsTab] || t('settings.tab.model')}`;
+  els.railExtensionsBtn?.classList.toggle('is-active', state.activeView === 'settings' && state.activeSettingsTab === 'extensions');
   els.railSettingsBtn?.classList.toggle(
     'is-active',
     state.activeView === 'settings' && state.activeSettingsTab !== 'extensions',
   );
-
   for (const tab of document.querySelectorAll('.fb-set-tab')) {
     const active = tab.dataset.setTab === state.activeSettingsTab;
     tab.classList.toggle('is-active', active);
@@ -9306,67 +8810,78 @@ function applySettingsTabUi() {
     }
   }
 }
-
+let _settingsFetchGen = 0;
+function applySettingsToFormControls(s, dirtyIds = null) {
+  if (!s) return;
+  const setVal = (el, val) => { if (el && (!dirtyIds || !dirtyIds.has(el.id))) el.value = val; };
+  const setChk = (el, val) => { if (el && (!dirtyIds || !dirtyIds.has(el.id))) el.checked = Boolean(val); };
+  setVal(els.settingDefaultProvider, s.default_provider || 'ollama');
+  if (els.settingDefaultModel && (!dirtyIds || !dirtyIds.has(els.settingDefaultModel.id))) {
+    els.settingDefaultModel.textContent = '';
+    els.settingDefaultModel.appendChild(makeEl('option', { value: '' }, '(First available local model)'));
+    for (const m of (state.providerModels.ollama || []).filter((x) => !x.is_embedding)) {
+      const opt = makeEl('option', { value: m.name }, m.name);
+      if (m.name === s.default_model) opt.selected = true;
+      els.settingDefaultModel.appendChild(opt);
+    }
+  }
+  setVal(els.settingTemperature, s.temperature ?? 0.7);
+  setVal(els.settingMaxOutput, s.max_output_tokens ?? '');
+  setVal(els.settingUiLanguage, s.ui_language || 'en');
+  setVal(els.settingTheme, s.theme || 'system');
+  setVal(els.settingAppearanceAccent, s.appearance_accent || 'amber');
+  setVal(els.settingAppearanceDensity, s.appearance_density || 'comfortable');
+  setVal(els.settingAppearanceFontScale, String(s.appearance_font_scale || 100));
+  setVal(els.settingSystemPrompt, s.system_prompt || '');
+  setChk(els.settingShowThinking, s.show_thinking !== false);
+  setVal(els.settingThinkMode, s.think_mode || 'auto');
+  setChk(els.settingDefaultTools, s.default_tools_enabled !== false);
+  setChk(els.settingWebAccess, s.web_access_enabled !== false);
+  setVal(els.settingSearchAdapter, s.web_search_adapter || 'public_default');
+  setVal(els.settingSearchEndpoint, s.web_search_endpoint || '');
+  setVal(els.settingMaxToolSteps, s.max_tool_steps ?? 18);
+  setVal(els.settingCloudConcurrency, s.cloud_max_concurrency ?? 2);
+  setVal(els.settingLocalOpenAiUrl, s.local_openai_base_url || 'http://127.0.0.1:1234/v1');
+  setVal(els.settingOpenRouterUrl, s.openrouter_base_url || 'https://openrouter.ai/api/v1');
+  setVal(els.settingProviderPromptCaching, s.provider_prompt_caching || 'auto');
+  if (!dirtyIds || dirtyIds.size === 0) syncLiveSettingsControls(s);
+  setChk(els.settingCheckUpdates, s.check_updates !== false);
+  setVal(els.settingCtxOverride, s.context_cap_override ?? '');
+  setVal(els.settingKeepAlive, s.keep_alive ?? '');
+  setVal(els.settingDefaultWorkspace, s.default_workspace_dir || '');
+  setVal(els.settingPermissionMode, s.default_permission_mode || 'standard');
+}
 async function populateSettingsView() {
+  const myGen = ++_settingsFetchGen;
   delete els.settingsForm.dataset.settingsLoaded;
-  const data = await api('/api/settings');
+  if (state.settings) applySettingsToFormControls(state.settings, null);
+  const dirtyIds = new Set();
+  const onDirty = (ev) => { if (ev?.target?.id) dirtyIds.add(ev.target.id); };
+  els.settingsForm.addEventListener('change', onDirty);
+  els.settingsForm.addEventListener('input', onDirty);
+  let data;
+  try {
+    data = await api('/api/settings');
+  } finally {
+    els.settingsForm.removeEventListener('change', onDirty);
+    els.settingsForm.removeEventListener('input', onDirty);
+  }
+  if (myGen !== _settingsFetchGen) return;
   state.settings = data.settings;
   state.actionPinConfigured = Boolean(data.action_pin_configured);
   if (data.locale_preferences) state.localePreferences = data.locale_preferences;
   if (data.post_quantum) state.postQuantum = data.post_quantum;
   state.secretsStatus = data.secrets_status;
+  if (data.model_storage) state.modelStorage = data.model_storage;
   state.paths = data.paths;
   state.provenance = data.provenance;
   if (state.provenance?.version) {
     document.querySelectorAll('.brand-tag').forEach((el) => { el.textContent = `v${state.provenance.version}`; });
+    updateNotifier.hydrateFromCacheOnBoot(state.provenance.version);
   }
   state.cloudPricingReference = data.cloud_pricing_reference || null;
   if (data.lab_flags) state.labFlags = data.lab_flags;
-
-  els.settingDefaultProvider.value = state.settings.default_provider || 'ollama';
-  els.settingDefaultModel.textContent = '';
-  els.settingDefaultModel.appendChild(makeEl('option', { value: '' }, '(First available local model)'));
-  for (const m of (state.providerModels.ollama || []).filter((x) => !x.is_embedding)) {
-    const opt = makeEl('option', { value: m.name }, m.name);
-    if (m.name === state.settings.default_model) opt.selected = true;
-    els.settingDefaultModel.appendChild(opt);
-  }
-
-  els.settingTemperature.value = state.settings.temperature ?? 0.7;
-  els.settingMaxOutput.value = state.settings.max_output_tokens ?? '';
-  if (els.settingUiLanguage) els.settingUiLanguage.value = state.settings.ui_language || 'en';
-  els.settingTheme.value = state.settings.theme || 'system';
-  if (els.settingAppearanceAccent) els.settingAppearanceAccent.value = state.settings.appearance_accent || 'amber';
-  if (els.settingAppearanceDensity) els.settingAppearanceDensity.value = state.settings.appearance_density || 'comfortable';
-  if (els.settingAppearanceFontScale) els.settingAppearanceFontScale.value = String(state.settings.appearance_font_scale || 100);
-  els.settingSystemPrompt.value = state.settings.system_prompt || '';
-  els.settingShowThinking.checked = state.settings.show_thinking !== false;
-  els.settingThinkMode.value = state.settings.think_mode || 'auto';
-  els.settingDefaultTools.checked = state.settings.default_tools_enabled !== false;
-  els.settingWebAccess.checked = state.settings.web_access_enabled !== false;
-  els.settingSearchAdapter.value = state.settings.web_search_adapter || 'public_default';
-  els.settingSearchEndpoint.value = state.settings.web_search_endpoint || '';
-  els.settingMaxToolSteps.value = state.settings.max_tool_steps ?? 18;
-  if (els.settingCloudConcurrency) els.settingCloudConcurrency.value = state.settings.cloud_max_concurrency ?? 2;
-  if (els.settingLocalOpenAiUrl) {
-    els.settingLocalOpenAiUrl.value = state.settings.local_openai_base_url || 'http://127.0.0.1:1234/v1';
-  }
-  els.settingOpenRouterUrl.value = state.settings.openrouter_base_url || 'https://openrouter.ai/api/v1';
-  if (els.settingProviderPromptCaching) {
-    els.settingProviderPromptCaching.value = state.settings.provider_prompt_caching || 'auto';
-  }
-  syncLiveSettingsControls(state.settings);
-  if (els.settingCheckUpdates) {
-    els.settingCheckUpdates.checked = state.settings.check_updates !== false;
-  }
-  els.settingCtxOverride.value = state.settings.context_cap_override ?? '';
-  els.settingKeepAlive.value = state.settings.keep_alive ?? '';
-  if (els.settingDefaultWorkspace) {
-    els.settingDefaultWorkspace.value = state.settings.default_workspace_dir || '';
-  }
-  if (els.settingPermissionMode) {
-    els.settingPermissionMode.value = state.settings.default_permission_mode || 'standard';
-  }
+  applySettingsToFormControls(state.settings, dirtyIds);
   if (els.settingDefaultWsBrowse) {
     els.settingDefaultWsBrowse.classList.toggle('hidden', !isDesktopApp());
   }
@@ -9375,9 +8890,8 @@ async function populateSettingsView() {
   renderShortcutsSettingsUi();
   els.openRouterKeyInput.value = '';
   els.searchKeyInput.value = '';
-
   updateSecretsStatusUi();
-
+  renderSettingsModelStorageBox();
   els.settingsMemorySummary.textContent =
     `Profile: ${state.paths.profile_dir}\nDatabase: ${state.paths.db_path}\nAttachments: ${state.paths.attachments_dir}\nRecovery vault: ${state.paths.vault_dir}`;
   els.settingsDiagnostics.textContent = JSON.stringify(
@@ -9400,20 +8914,17 @@ async function populateSettingsView() {
   await loadExtensionsPanel();
   els.settingsForm.dataset.settingsLoaded = '1';
 }
-
 function syncExtensionKindFields() {
   if (!els.extRegKind) return;
   const isMcp = els.extRegKind.value === 'mcp_stdio';
   els.extSkillFields?.classList.toggle('hidden', isMcp);
   els.extMcpFields?.classList.toggle('hidden', !isMcp);
 }
-
 function setExtensionsStatus(msg, isError = false) {
   if (!els.extStatusMsg) return;
   els.extStatusMsg.textContent = msg || '';
   els.extStatusMsg.classList.toggle('ext-error', Boolean(isError));
 }
-
 function renderExtensionsPanel() {
   if (!els.extList || !els.extOverheadBanner) return;
   const sum = state.extensionsSummary || {
@@ -9439,7 +8950,6 @@ function renderExtensionsPanel() {
       `Active · ${sum.enabled_skills_count} skill(s) · ${sum.authorized_mcp_tools_count} authorized MCP tool(s) · ${sum.offered_schema_count} offered schema(s) (~${totalTok} tok total: ${sum.schema_tokens_est} schema + ${promptTok} prompt / ${totalBytes} B)`;
   }
   renderStatusBar();
-
   els.extList.textContent = '';
   if (!state.extensions || state.extensions.length === 0) {
     els.extList.appendChild(
@@ -9451,12 +8961,10 @@ function renderExtensionsPanel() {
     );
     return;
   }
-
   for (const ext of state.extensions) {
     const card = makeEl('div', { className: 'ext-card' });
     card.dataset.extensionId = ext.id;
     card.dataset.extensionKind = ext.kind;
-
     const head = makeEl('div', { className: 'ext-card-head' });
     const titleWrap = makeEl('div', { className: 'ext-card-title' });
     titleWrap.append(
@@ -9490,12 +8998,10 @@ function renderExtensionsPanel() {
         ),
       );
     }
-
     const actions = makeEl('div', { className: 'ext-card-actions' });
     const discoverBtn = makeEl('button', { type: 'button', className: 'btn-sm' }, 'Discover');
     discoverBtn.dataset.extAction = 'discover';
     discoverBtn.addEventListener('click', () => handleDiscoverExtension(ext.id));
-
     const toggleBtn = makeEl(
       'button',
       { type: 'button', className: ext.enabled ? 'btn-sm' : 'btn-primary-sm' },
@@ -9504,15 +9010,12 @@ function renderExtensionsPanel() {
     toggleBtn.dataset.extAction = ext.enabled ? 'disable' : 'enable';
     toggleBtn.disabled = !ext.enabled && ext.discovery_status !== 'discovered';
     toggleBtn.addEventListener('click', () => handleToggleExtension(ext.id, !ext.enabled));
-
     const removeBtn = makeEl('button', { type: 'button', className: 'btn-danger-sm' }, 'Remove');
     removeBtn.dataset.extAction = 'remove';
     removeBtn.addEventListener('click', () => handleRemoveExtension(ext.id));
-
     actions.append(discoverBtn, toggleBtn, removeBtn);
     head.append(titleWrap, actions);
     card.appendChild(head);
-
     if (ext.description) {
       card.appendChild(makeEl('div', { className: 'ext-meta' }, ext.description));
     }
@@ -9522,11 +9025,9 @@ function renderExtensionsPanel() {
         : `Command: ${ext.source_config?.command || ''} ${(ext.source_config?.args || []).join(' ')}`.trim();
     const shaText = ext.manifest_sha256 ? ` · manifest_sha256: ${ext.manifest_sha256.slice(0, 16)}…` : '';
     card.appendChild(makeEl('div', { className: 'ext-meta mono' }, `${srcText}${shaText}`));
-
     if (ext.discovery_error) {
       card.appendChild(makeEl('div', { className: 'ext-error' }, `Discovery error: ${ext.discovery_error}`));
     }
-
     if (ext.kind === 'skill' && ext.enabled && overlaps.length > 0) {
       const olderOverlaps = overlaps.filter((c) => c.is_older);
       const conflictBar = makeEl('div', { className: 'ext-conflict-bar' });
@@ -9543,7 +9044,6 @@ function renderExtensionsPanel() {
       }
       card.appendChild(conflictBar);
     }
-
     const valErrors = ext.capabilities?.validation_errors || [];
     if (valErrors.length > 0) {
       card.appendChild(
@@ -9554,18 +9054,15 @@ function renderExtensionsPanel() {
         ),
       );
     }
-
     const reqSecrets = Array.isArray(ext.required_secrets_status) ? ext.required_secrets_status : [];
     if (reqSecrets.length > 0) {
       card.appendChild(buildExtensionSecretsEditor(ext.id, reqSecrets));
     }
-
     if (ext.kind === 'mcp_stdio' && Array.isArray(ext.capabilities?.tools) && ext.capabilities.tools.length > 0) {
       const toolsList = makeEl('div', { className: 'ext-tools-list' });
       for (const tool of ext.capabilities.tools) {
         const row = makeEl('div', { className: 'ext-tool-row' });
         row.dataset.canonicalTool = tool.canonical_name;
-
         const info = makeEl('div', { className: 'ext-tool-info' });
         const nameLine = makeEl('div', { className: 'ext-card-title' });
         nameLine.append(
@@ -9585,19 +9082,16 @@ function renderExtensionsPanel() {
           makeEl('div', { className: 'ext-meta' }, tool.description || ''),
           makeEl('div', { className: 'ext-meta mono' }, `digest: ${String(tool.tool_digest || '').slice(0, 16)}…`),
         );
-
         const controls = makeEl('div', { className: 'ext-tool-controls' });
         const authCb = document.createElement('input');
         authCb.type = 'checkbox';
         authCb.id = `ext-auth-${ext.id}-${tool.server_name}`;
         authCb.checked = Boolean(tool.authorized);
         authCb.dataset.extToolAuth = tool.canonical_name;
-
         const authLbl = document.createElement('label');
         authLbl.htmlFor = authCb.id;
         authLbl.className = 'field-label';
         authLbl.textContent = tool.stale_permission ? 'Re-authorize' : 'Authorize';
-
         const modeSel = document.createElement('select');
         modeSel.className = 'text-input ext-mode-select';
         modeSel.dataset.extToolMode = tool.canonical_name;
@@ -9607,7 +9101,6 @@ function renderExtensionsPanel() {
           modeSel.appendChild(makeEl('option', { value: 'allow_readonly' }, 'Allow read-only'));
         }
         modeSel.value = tool.approval_mode === 'allow_readonly' && tool.annotations?.readOnlyHint ? 'allow_readonly' : 'ask';
-
         const applyToolAuth = async () => {
           await handleUpdateToolAuth(ext.id, tool.canonical_name, authCb.checked, modeSel.value);
         };
@@ -9615,21 +9108,17 @@ function renderExtensionsPanel() {
         modeSel.addEventListener('change', () => {
           if (authCb.checked) applyToolAuth();
         });
-
         controls.append(authCb, authLbl, modeSel);
         row.append(info, controls);
         toolsList.appendChild(row);
       }
       card.appendChild(toolsList);
     }
-
     els.extList.appendChild(card);
   }
 }
-
 const BURNER_SECRET_NAME_RE = /(?:SOL|SOLANA|WALLET|SIGNER|BURNER).*(?:KEY|SECRET)/i;
 const PROTECTED_WALLET_KEY_RE = /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i;
-
 function promptActionPinModal({ titleText, descText, setPinMode = false }) {
   return new Promise((resolve) => {
     const dlg = makeEl('dialog', { className: 'modal-dialog' });
@@ -9677,7 +9166,6 @@ function promptActionPinModal({ titleText, descText, setPinMode = false }) {
     dlg.showModal();
   });
 }
-
 async function triggerGenerateBurnerWallet(extId, envName = 'SOLANA_PRIVATE_KEY', alreadyConfigured = false) {
   let pinRes = null;
   if (alreadyConfigured) {
@@ -9717,7 +9205,6 @@ async function triggerGenerateBurnerWallet(extId, envName = 'SOLANA_PRIVATE_KEY'
     setBanner(errMsg, { isError: true });
   }
 }
-
 function buildSkillKeychainTerminalCommand(extId, secretItems) {
   const keys = secretItems.map((it) => it.env_name).filter(Boolean);
   if (IS_WINDOWS_UI) {
@@ -9729,7 +9216,6 @@ function buildSkillKeychainTerminalCommand(extId, secretItems) {
   }
   return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && stty -echo 2>/dev/null; IFS= read -r V; stty echo 2>/dev/null; echo; if [ -n "$V" ]; then printf "%s" "$V" | secret-tool store --label="VOOL (${extId}:$k)" service vool-desktop account "ext:${extId}:$k" && echo "  ✓ saved ext:${extId}:$k"; fi; unset V; done`;
 }
-
 function buildExtensionSecretsEditor(extId, secretItems) {
   const box = makeEl('div', { className: 'ext-secrets-box' });
   box.dataset.extSecretsFor = extId;
@@ -9772,7 +9258,6 @@ function buildExtensionSecretsEditor(extId, secretItems) {
   toolsBar.append(refreshBtn, copyCmdBtn);
   hdr.appendChild(toolsBar);
   box.appendChild(hdr);
-
   for (const item of secretItems) {
     let isConfigured = Boolean(item.configured);
     const row = makeEl('div', { className: `ext-secret-row${isConfigured ? ' is-configured' : ' is-missing'}` });
@@ -9785,7 +9270,6 @@ function buildExtensionSecretsEditor(extId, secretItems) {
     const saveBtn = makeEl('button', { type: 'button', className: 'btn-primary-sm' }, 'Save');
     const delBtn = makeEl('button', { type: 'button', className: 'btn-danger-sm' }, 'Clear');
     const isWalletSecret = Boolean(item.public_address || state.settings?.extension_public_addresses?.[`${item.secret_key}:pub`] || PROTECTED_WALLET_KEY_RE.test(item.secret_key));
-
     const syncRowUi = (cfg) => {
       isConfigured = Boolean(cfg);
       item.configured = isConfigured;
@@ -9800,7 +9284,6 @@ function buildExtensionSecretsEditor(extId, secretItems) {
     };
     rowUpdaters.set(item.secret_key, syncRowUi);
     syncRowUi(isConfigured);
-
     saveBtn.addEventListener('click', async () => {
       const val = inp.value.trim();
       if (!val) { inp.focus(); return; }
@@ -9892,7 +9375,6 @@ function buildExtensionSecretsEditor(extId, secretItems) {
   }
   return box;
 }
-
 async function loadSkillsFolder() {
   if (!els.extSkillsDirPath || !els.extDiscoveredSkills) return;
   try {
@@ -9971,7 +9453,6 @@ async function loadSkillsFolder() {
     els.extSkillsDirPath.textContent = err.message || 'Unable to inspect skills folder.';
   }
 }
-
 async function handleCreateSkill() {
   const rawName = (els.extNewSkillName?.value || '').trim();
   let id = (els.extNewSkillId?.value || '').trim();
@@ -10011,7 +9492,6 @@ async function handleCreateSkill() {
     setExtensionsStatus(err.message || `Failed creating skill "${id}".`, true);
   }
 }
-
 async function loadExtensionsPanel() {
   if (!els.extList) return;
   try {
@@ -10024,7 +9504,6 @@ async function loadExtensionsPanel() {
     setExtensionsStatus(err.message || 'Failed to load extensions.', true);
   }
 }
-
 async function handleRegisterExtension() {
   const id = (els.extRegId?.value || '').trim();
   const kind = els.extRegKind?.value || 'skill';
@@ -10072,7 +9551,6 @@ async function handleRegisterExtension() {
     setExtensionsStatus(err.message || 'Failed to register extension.', true);
   }
 }
-
 async function handleResolveSkillConflicts(id) {
   try {
     setExtensionsStatus(`Disabling older overlapping skills for "${id}"…`);
@@ -10091,7 +9569,6 @@ async function handleResolveSkillConflicts(id) {
     setExtensionsStatus(err.message, true);
   }
 }
-
 async function handleDiscoverExtension(id) {
   try {
     setExtensionsStatus(`Discovering "${id}"…`);
@@ -10103,7 +9580,6 @@ async function handleDiscoverExtension(id) {
     await loadExtensionsPanel();
   }
 }
-
 async function handleToggleExtension(id, enabled) {
   try {
     setExtensionsStatus(`${enabled ? 'Enabling' : 'Disabling'} "${id}"…`);
@@ -10118,7 +9594,6 @@ async function handleToggleExtension(id, enabled) {
     await loadExtensionsPanel();
   }
 }
-
 async function handleUpdateToolAuth(extId, canonicalName, authorized, approvalMode) {
   try {
     await api(`/api/extensions/${encodeURIComponent(extId)}`, {
@@ -10140,7 +9615,6 @@ async function handleUpdateToolAuth(extId, canonicalName, authorized, approvalMo
     await loadExtensionsPanel();
   }
 }
-
 async function handleRemoveExtension(id) {
   try {
     await api(`/api/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -10150,14 +9624,13 @@ async function handleRemoveExtension(id) {
     setExtensionsStatus(err.message || `Failed removing "${id}".`, true);
   }
 }
-
-// ---- Command Palette (⌘K) ----
 function buildCommandItems() {
   return [
     { label: 'New Chat Session', kbd: 'Chat', run: () => createNewChat() },
     { label: 'Copy All Conversation Markdown', kbd: 'Export', run: () => copyAllConversation() },
     { label: 'Open Workspace Files & Recovery Vault', kbd: 'Files', run: () => setActiveView('files') },
-    { label: 'Open Personal Memory', kbd: 'Memory', run: () => setActiveView('memory') },
+    { label: 'Open Local Memory (KYU — What VOOL Remembers)', kbd: 'Memory', run: () => setActiveView('memory') },
+    { label: '✦ VOOL Spark & VOOL Mind (Cloud — Zero Keys)', kbd: 'Cloud', run: () => openCloudPassDialog() },
     { label: 'Open Settings Workbench', kbd: '⌘,', run: () => setActiveView('settings') },
     {
       label: 'Extensions — Manage Local Skills & Stdio MCP',
@@ -10185,29 +9658,53 @@ function buildCommandItems() {
     })),
   ];
 }
-
+function isUserInteractingInsideNode(node) {
+  if (!node || typeof document === 'undefined') return false;
+  const activeEl = document.activeElement;
+  if (
+    activeEl &&
+    activeEl !== document.body &&
+    node.contains(activeEl) &&
+    /^(?:BUTTON|A|SUMMARY|INPUT|SELECT|TEXTAREA)$/i.test(activeEl.tagName || '')
+  ) {
+    return true;
+  }
+  if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      const r = sel.getRangeAt(0);
+      if (node.contains(r.startContainer) || node.contains(r.endContainer)) return true;
+    }
+  }
+  return false;
+}
 function renderCommandPaletteList() {
   const q = els.cmdSearchInput.value.trim().toLowerCase();
   const items = buildCommandItems().filter((it) => !q || it.label.toLowerCase().includes(q) || it.kbd.toLowerCase().includes(q));
   els.cmdList.textContent = '';
-  for (const it of items) {
-    const btn = makeEl('button', { type: 'button', className: 'cmd-item' });
+  state.cmdActiveIndex = items.length > 0 ? Math.max(0, Math.min(Number(state.cmdActiveIndex) || 0, items.length - 1)) : -1;
+  items.forEach((it, idx) => {
+    const isActive = idx === state.cmdActiveIndex;
+    const btn = makeEl('button', {
+      type: 'button',
+      className: `cmd-item${isActive ? ' is-active' : ''}`,
+      attrs: { 'aria-selected': String(isActive), 'data-cmd-index': String(idx) },
+    });
     btn.append(makeEl('span', {}, it.label), makeEl('span', { className: 'cmd-kbd' }, it.kbd));
     btn.addEventListener('click', () => {
       els.cmdPaletteDialog.close();
       it.run();
     });
     els.cmdList.appendChild(btn);
-  }
+  });
 }
-
 function openCommandPalette() {
   els.cmdSearchInput.value = '';
+  state.cmdActiveIndex = 0;
   renderCommandPaletteList();
   els.cmdPaletteDialog.showModal();
   els.cmdSearchInput.focus();
 }
-
 async function toggleThemeQuick() {
   const next = effectiveThemeIsDark() ? 'light' : 'dark';
   applyTheme(next);
@@ -10215,10 +9712,8 @@ async function toggleThemeQuick() {
     const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ theme: next }) });
     state.settings = res.settings;
   } catch {
-    // local visual switch already applied
   }
 }
-
 function toggleInspector() {
   const isCompact =
     state.design === 'technical'
@@ -10233,8 +9728,6 @@ function toggleInspector() {
   }
   applyShellLayout();
 }
-
-// ---- SSE Streaming Engine (LAB-003 Live Thinking, Phase Chip & Appearance Support) ----
 async function consumeSseStream(res, liveTurn, liveEl) {
   let thinkingBodyEl = null;
   let thinkingLabelEl = null;
@@ -10247,7 +9740,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
   let renderTimer = null;
   let livePhaseChipEl = null;
   let recordedFirstDelta = false;
-
   const setLivePhase = (label) => {
     if (!liveEl) return;
     const header = liveEl.querySelector('.msg-assistant-header');
@@ -10267,19 +9759,19 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     }
     if (livePhaseChipEl.textContent !== label) livePhaseChipEl.textContent = label;
   };
-
   const flushThinkingChars = () => {
     thinkingCharsTimer = null;
     if (thinkingCharsEl) {
       thinkingCharsEl.textContent = `(${activeThinkingBuf.length} chars)`;
     }
   };
-
   const flushMarkdown = () => {
     renderTimer = null;
     if (!mdBoxEl) return;
-    // In Everyday design: the moment visible answer text arrives, keep all live reasoning boxes
-    // strictly chronological inside a single collapsed slot directly underneath mdBoxEl!
+    if (isUserInteractingInsideNode(mdBoxEl)) {
+      renderTimer = setTimeout(flushMarkdown, 140);
+      return;
+    }
     if (state.design === 'everyday' && liveTurn.assistant_text && liveEl) {
       const asst = liveEl.querySelector('.msg-assistant');
       if (asst) {
@@ -10311,7 +9803,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     );
     scrollToBottom();
   };
-
   const openFreshThinkingBox = (label = 'Thinking') => {
     if (state.settings?.show_thinking === false || state.disclosure === 'everyday' || !liveEl) return;
     if (thinkingCharsTimer) {
@@ -10357,17 +9848,14 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     thinkingCharsEl = charsSpan;
     thinkingBodyEl = body;
   };
-
   const ensureThinkingBox = () => {
     if (state.settings?.show_thinking === false || state.disclosure === 'everyday') return;
     if (thinkingBodyEl || !liveEl) return;
     openFreshThinkingBox('Thinking');
   };
-
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
-
   const handleSseBlock = (block) => {
     let eventName = 'message';
     const dataLines = [];
@@ -10382,7 +9870,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     } catch {
       return;
     }
-
     if (eventName === 'turn_started') {
       const oldId = liveTurn.id || 'pending';
       liveTurn.id = payload.turn_id;
@@ -10390,7 +9877,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
       liveTurn.requested_model = payload.requested_model;
       liveTurn.model_digest = payload.model_digest;
       if (liveEl) liveEl.dataset.turnId = payload.turn_id;
-      // Preserve any user-expanded thinking toggles created while turn ID was 'pending'
       if (oldId !== payload.turn_id) {
         if (state.attachmentsByTurn?.[oldId]) {
           state.attachmentsByTurn[payload.turn_id] = state.attachmentsByTurn[oldId];
@@ -10442,7 +9928,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
             segmentCount: segCounter,
           };
         } catch {
-          // ignore
         }
       }
     } else if (eventName === 'progress_note') {
@@ -10555,7 +10040,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
       }
     }
   };
-
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -10575,8 +10059,6 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     setLivePhase(null);
   }
 }
-
-// ---- Persistent Multi-Chat Server Event Stream (/api/events) ----
 function flushActiveLiveTurnDom(chatId) {
   if (chatId !== state.activeChatId) return;
   const lt = state.liveTurnsByChat[chatId];
@@ -10614,7 +10096,6 @@ function flushActiveLiveTurnDom(chatId) {
     renderTranscript({ preserveScroll: true });
     return;
   }
-  // Update live progress trail cleanly above streaming markdown
   if (Array.isArray(lt.progress_notes) && lt.progress_notes.length > 0) {
     const asst = liveEl.querySelector('.msg-assistant');
     const mdTarget = liveEl.querySelector('.assistant-markdown');
@@ -10637,20 +10118,28 @@ function flushActiveLiveTurnDom(chatId) {
       }
     }
   }
-  // Fast incremental update of ONLY the active chat's streaming turn DOM (zero cross-chat bleed!)
   const mdBox = liveEl.querySelector('.assistant-markdown');
   if (mdBox) {
-    mdBox.textContent = '';
-    if (lt.assistant_text) {
-      mdBox.appendChild(
-        renderMarkdownToFragment(lt.assistant_text, {
-          onCopyCode: (code, btn) => copyTextSafe(code, btn),
-          chartRenderer: renderChartOrSafeFallback,
-          cardsRenderer: renderVoolCardsOrFallback,
-          allowSafeBreak: state.design !== 'baseline',
-          resolveWorkspaceImage: makeWorkspaceImageResolver(state.activeChatId, lt.id || ''),
-        }),
-      );
+    if (isUserInteractingInsideNode(mdBox)) {
+      if (!state.liveRenderTimer) {
+        state.liveRenderTimer = setTimeout(() => {
+          state.liveRenderTimer = null;
+          flushActiveLiveTurnDom(chatId);
+        }, 140);
+      }
+    } else {
+      mdBox.textContent = '';
+      if (lt.assistant_text) {
+        mdBox.appendChild(
+          renderMarkdownToFragment(lt.assistant_text, {
+            onCopyCode: (code, btn) => copyTextSafe(code, btn),
+            chartRenderer: renderChartOrSafeFallback,
+            cardsRenderer: renderVoolCardsOrFallback,
+            allowSafeBreak: state.design !== 'baseline',
+            resolveWorkspaceImage: makeWorkspaceImageResolver(state.activeChatId, lt.id || ''),
+          }),
+        );
+      }
     }
   }
   if (lt.live_phase_label) {
@@ -10694,14 +10183,12 @@ function flushActiveLiveTurnDom(chatId) {
       }
     }
   }
-  // Hide live cooking slot once answer tokens start flowing in Everyday design
   if (state.design === 'everyday' && lt.assistant_text) {
     const slot = liveEl.querySelector('.everyday-live-reasoning-slot');
     if (slot) slot.classList.add('hidden');
   }
   scrollToBottom();
 }
-
 function scheduleActiveLiveRender(chatId) {
   if (chatId !== state.activeChatId) return;
   if (state.liveRenderTimer) return;
@@ -10710,26 +10197,28 @@ function scheduleActiveLiveRender(chatId) {
     flushActiveLiveTurnDom(chatId);
   }, 40);
 }
-
 function handleServerEvent(eventName, payload) {
   if (!payload || typeof payload !== 'object') return;
-
   if (eventName === 'snapshot') {
     if (payload.chats_runtime && typeof payload.chats_runtime === 'object') {
       state.chatRuntimeById = { ...payload.chats_runtime };
+      for (const cid of Object.keys(state.liveTurnsByChat)) {
+        const rt = state.chatRuntimeById[cid];
+        if (!rt || !['streaming', 'executing_effect', 'queued'].includes(rt.phase)) {
+          delete state.liveTurnsByChat[cid];
+        }
+      }
     }
     if (payload.scheduler) state.scheduler = payload.scheduler;
     renderExplorer();
     renderStatusBar();
     updateComposerState();
     if (state.eventSourceConnectedOnce && state.activeChatId) {
-      // Reconcile full authoritative state cleanly after SSE reconnect / server restart
       scheduleActiveChatSync({ preserveScroll: true, delayMs: 20 });
     }
     state.eventSourceConnectedOnce = true;
     return;
   }
-
   if (eventName === 'scheduler_updated') {
     if (payload.chats_runtime && typeof payload.chats_runtime === 'object') {
       state.chatRuntimeById = { ...state.chatRuntimeById, ...payload.chats_runtime };
@@ -10743,7 +10232,6 @@ function handleServerEvent(eventName, payload) {
     renderStatusBar();
     return;
   }
-
   if (eventName === 'chat_updated') {
     refreshChatsListOnly().then(() => {
       if (payload.chat_id && payload.chat_id === state.activeChatId && payload.action !== 'deleted') {
@@ -10767,7 +10255,6 @@ function handleServerEvent(eventName, payload) {
     }
     return;
   }
-
   if (eventName === 'settings_updated' && payload.settings) {
     state.appearanceOverrides = null;
     state.settings = { ...(state.settings || {}), ...payload.settings };
@@ -10777,7 +10264,6 @@ function handleServerEvent(eventName, payload) {
     updatePermissionStatusUi();
     return;
   }
-
   if (eventName === 'notification_fired') {
     const n = payload.notification;
     if (n) {
@@ -10815,17 +10301,14 @@ function handleServerEvent(eventName, payload) {
     }
     return;
   }
-
   if (eventName === 'notifications_updated') {
     if (Array.isArray(payload.notifications)) state.notifications = payload.notifications;
     if (typeof payload.unread_count === 'number') state.unreadNotificationsCount = payload.unread_count;
     syncDockAndBellBadge();
     return;
   }
-
   const chatId = payload.chat_id || null;
   if (!chatId) return;
-
   if (eventName === 'queue_updated') {
     if (Array.isArray(payload.queue_items)) {
       state.queueByChat[chatId] = payload.queue_items.map((sq) => ({
@@ -10853,7 +10336,6 @@ function handleServerEvent(eventName, payload) {
     }
     return;
   }
-
   if (eventName === 'appearance_updated' && payload.appearance) {
     state.settings = {
       ...(state.settings || {}),
@@ -10865,7 +10347,6 @@ function handleServerEvent(eventName, payload) {
     applyAppearance(state.settings);
     return;
   }
-
   if (eventName === 'turn_queued') {
     state.chatRuntimeById[chatId] = {
       ...(state.chatRuntimeById[chatId] || { chat_id: chatId }),
@@ -10882,7 +10363,6 @@ function handleServerEvent(eventName, payload) {
     }
     return;
   }
-
   if (eventName === 'turn_started') {
     state.unreadCompletedChats.delete(chatId);
     state.unreadFailedChats.delete(chatId);
@@ -10894,32 +10374,38 @@ function handleServerEvent(eventName, payload) {
       resource_key: payload.resource_key || null,
     };
     const prevLt = state.liveTurnsByChat[chatId];
+    const dbTurn = chatId === state.activeChatId ? state.turns.find((t) => t.id === payload.turn_id) : null;
+    const keepPrior = Boolean(payload.continuation_append || payload.continuation_resume);
+    const seedSegs = prevLt?.thinking_segments?.length
+      ? prevLt.thinking_segments
+      : Array.isArray(dbTurn?.disposition?.thinking_segments)
+        ? dbTurn.disposition.thinking_segments.map((s) => ({ ...s }))
+        : [];
     state.liveTurnsByChat[chatId] = {
       id: payload.turn_id,
       chat_id: chatId,
-      seq: payload.seq || prevLt?.seq || null,
-      user_text: prevLt?.user_text || '',
-      assistant_text: payload.continuation_append ? prevLt?.assistant_text || '' : '',
-      thinking_text: payload.continuation_append ? prevLt?.thinking_text || '' : '',
-      thinking_segments: payload.continuation_append ? prevLt?.thinking_segments || [] : [],
-      provider: payload.provider || 'ollama',
-      requested_model: payload.requested_model || null,
+      seq: payload.seq || prevLt?.seq || dbTurn?.seq || null,
+      user_text: prevLt?.user_text || dbTurn?.user_text || '',
+      assistant_text: payload.continuation_append ? prevLt?.assistant_text || dbTurn?.assistant_text || '' : '',
+      thinking_text: keepPrior ? prevLt?.thinking_text || dbTurn?.thinking_text || '' : '',
+      thinking_segments: keepPrior ? seedSegs : [],
+      progress_notes: keepPrior ? (prevLt?.progress_notes || dbTurn?.disposition?.progress_notes || []).slice() : [],
+      provider: payload.provider || dbTurn?.provider || 'ollama',
+      requested_model: payload.requested_model || dbTurn?.requested_model || null,
       status: 'streaming',
       phase: 'streaming',
-      live_phase_label: 'Prefilling…',
-      live_shell_outputs: {},
+      live_phase_label: payload.continuation_resume || payload.continuation_append ? 'Continuing…' : 'Prefilling…',
+      live_shell_outputs: prevLt?.live_shell_outputs || {},
     };
     renderExplorer();
     if (chatId === state.activeChatId) {
       renderModelSelector();
       renderToolsHeader();
       updateComposerState();
-      scheduleActiveChatSync({ preserveScroll: false, delayMs: 15 });
+      scheduleActiveChatSync({ preserveScroll: Boolean(state.userDetachedScroll), delayMs: 15 });
     }
     return;
   }
-
-  // Streaming deltas strictly isolated per chatId!
   if (
     eventName === 'phase_change' ||
     eventName === 'tool_call_started' ||
@@ -10932,21 +10418,11 @@ function handleServerEvent(eventName, payload) {
   ) {
     let lt = state.liveTurnsByChat[chatId];
     if (!lt && payload.turn_id) {
-      lt = {
-        id: payload.turn_id,
-        chat_id: chatId,
-        assistant_text: '',
-        thinking_text: '',
-        thinking_segments: [],
-        status: 'streaming',
-        phase: 'streaming',
-        live_phase_label: 'Streaming…',
-        live_shell_outputs: {},
-      };
+      const dbTurn = chatId === state.activeChatId ? state.turns.find((t) => t.id === payload.turn_id) : null;
+      lt = { id: payload.turn_id, chat_id: chatId, seq: dbTurn?.seq || null, user_text: dbTurn?.user_text || '', assistant_text: '', thinking_text: dbTurn?.thinking_text || '', thinking_segments: Array.isArray(dbTurn?.disposition?.thinking_segments) ? dbTurn.disposition.thinking_segments.map((s) => ({ ...s })) : [], progress_notes: Array.isArray(dbTurn?.disposition?.progress_notes) ? dbTurn.disposition.progress_notes.slice() : [], provider: dbTurn?.provider || activeProvider(), requested_model: dbTurn?.requested_model || null, status: 'streaming', phase: 'streaming', live_phase_label: 'Streaming…', live_shell_outputs: {} };
       state.liveTurnsByChat[chatId] = lt;
     }
     if (!lt) return;
-
     if (eventName === 'phase_change') {
       lt.phase = payload.phase || lt.phase;
       lt.live_phase_label =
@@ -11016,13 +10492,11 @@ function handleServerEvent(eventName, payload) {
       }
       return;
     }
-
     if (chatId === state.activeChatId) {
       scheduleActiveLiveRender(chatId);
     }
     return;
   }
-
   if (eventName === 'approval_required') {
     delete state.liveTurnsByChat[chatId];
     state.chatRuntimeById[chatId] = {
@@ -11039,7 +10513,6 @@ function handleServerEvent(eventName, payload) {
     }
     return;
   }
-
   if (eventName === 'approval_resolved') {
     if (payload.plan?.id) {
       delete state.planUiState[payload.plan.id];
@@ -11059,7 +10532,6 @@ function handleServerEvent(eventName, payload) {
     syncDockAndBellBadge();
     return;
   }
-
   if (
     eventName === 'turn_done' ||
     eventName === 'turn_cancelled' ||
@@ -11100,16 +10572,17 @@ function handleServerEvent(eventName, payload) {
       }
       scheduleActiveChatSync({ preserveScroll: true, delayMs: 20 });
     }
+    if (state.voolCloudConfigured && (payload?.turn?.provider === 'vool_cloud' || activeProvider() === 'vool_cloud')) {
+      refreshVoolCloudFuelStatus().catch(() => {});
+    }
   }
 }
-
 function connectEventStream() {
   if (IS_EMBED || typeof EventSource === 'undefined') return;
   if (state.eventSource) {
     try {
       state.eventSource.close();
     } catch {
-      // ignore
     }
   }
   const es = new EventSource('/api/events');
@@ -11147,15 +10620,21 @@ function connectEventStream() {
         const parsed = JSON.parse(ev.data);
         handleServerEvent(type, parsed);
       } catch {
-        // ignore malformed chunk
       }
     });
   }
 }
-
-async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
+async function sendMessage(textOverride = null, { attachmentIds = null, retryFromTurnId = null } = {}) {
   const chatId = state.activeChatId;
   if (!chatId) return;
+  if (Number(state.uploadsInFlight || 0) > 0) {
+    setBanner('Please wait for attachment upload to finish before sending.', { tone: 'info', autoClearMs: 3500 });
+    return;
+  }
+  if (activeProvider() === 'vool_cloud' && !isVoolSparkUsable()) {
+    openCloudPassDialog();
+    return;
+  }
   if (state.submitInFlight && textOverride === null) return;
   const unqueuedAtts = getUnqueuedPendingAttachments(chatId);
   const draftRevAtSubmit = state.draftRevision;
@@ -11163,11 +10642,8 @@ async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
   const pendingIds = Array.isArray(attachmentIds) ? attachmentIds : unqueuedAtts.map((a) => a.id);
   const submittedAttObjs = (state.pendingAttachments || []).filter((a) => pendingIds.includes(a.id));
   if (!text && pendingIds.length === 0) return;
-
   state.submitInFlight = true;
   const clientRequestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-  // Atomically consume ONLY the accepted draft text & attachment chips (newer typing is preserved!)
   if (textOverride === null && state.draftRevision === draftRevAtSubmit) {
     els.composerInput.value = '';
     delete state.draftsByChat[chatId];
@@ -11182,7 +10658,6 @@ async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
     renderPendingAttachments();
   }
   setBanner('');
-
   try {
     const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/messages`, {
       method: 'POST',
@@ -11194,6 +10669,7 @@ async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
         mode: 'async',
         close_paused_continuation: true,
         client_request_id: clientRequestId,
+        ...(retryFromTurnId ? { retry_from_turn_id: retryFromTurnId } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -11244,7 +10720,6 @@ async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
       }
     }
   } catch (err) {
-    // Restore unaccepted draft & attachments cleanly if server rejected submission before queueing
     if (state.activeChatId === chatId) {
       if (textOverride === null && state.draftRevision === acceptedDraftRev && !els.composerInput.value) {
         els.composerInput.value = text;
@@ -11266,7 +10741,6 @@ async function sendMessage(textOverride = null, { attachmentIds = null } = {}) {
     state.submitInFlight = false;
   }
 }
-
 async function resolveApproval(
   planId,
   decision,
@@ -11284,16 +10758,13 @@ async function resolveApproval(
   const chatId = state.activeChatId;
   if (!chatId || isChatRunning(chatId)) return;
   if (state.planUiState[planId]?.phase === 'submitting') return;
-
   state.planUiState[planId] = { phase: 'submitting', decision };
   clearTransientBanner('streaming_guard');
-
   const existingPlan =
     (state.pendingPlans || []).find((p) => p.id === planId) ||
     Object.values(state.plansByTurn || {}).flat().find((p) => p.id === planId);
   updatePlanCardInDom(planId, existingPlan || { id: planId, status: 'pending' }, state.planUiState[planId]);
   updateComposerState();
-
   const targetTurn =
     (existingPlan && state.turns.find((t) => t.id === existingPlan.turn_id)) ||
     state.turns.find((t) => t.status === 'waiting_approval') ||
@@ -11306,7 +10777,6 @@ async function resolveApproval(
     'streaming',
     decision === 'deny' ? 'Denied — finishing response…' : 'Approved — continuing…',
   );
-
   try {
     const res = await fetch(
       `/api/chats/${encodeURIComponent(chatId)}/approvals/${encodeURIComponent(planId)}`,
@@ -11331,6 +10801,9 @@ async function resolveApproval(
     if (!res.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
+    if (data.decision_receipt_id && state.planUiState[planId]) {
+      state.planUiState[planId].decisionReceiptId = data.decision_receipt_id;
+    }
     if (setActionPin && actionPin) state.actionPinConfigured = true;
     state.chatRuntimeById[chatId] = {
       ...(state.chatRuntimeById[chatId] || { chat_id: chatId }),
@@ -11350,19 +10823,17 @@ async function resolveApproval(
     cardEl?.querySelector?.('.action-pin-inline-input')?.focus?.();
   }
 }
-
 async function continuePausedTurn(turnId, extraSteps) {
   const chatId = state.activeChatId;
   if (!chatId || isChatRunning(chatId)) return;
   clearTransientBanner('streaming_guard');
-
   const targetTurn = state.turns.find((t) => t.id === turnId) || { status: 'needs_continuation' };
   const isOutputCapContinuation = targetTurn.status === 'partial';
   const liveEl = els.messagesInner.querySelector(`[data-turn-id="${turnId}"]`);
+  liveEl?.querySelector('.continuation-card')?.remove();
   updateTurnStatusChipInDom(liveEl, 'streaming', isOutputCapContinuation ? 'Continuing output…' : 'Continuing…');
   const curPerm = state.settings?.default_permission_mode || 'standard';
   const stepsToGrant = Number(extraSteps) || (curPerm === 'host_yolo' ? 35 : curPerm === 'workspace_yolo' ? 20 : 12);
-
   try {
     const res = await fetch(
       `/api/chats/${encodeURIComponent(chatId)}/turns/${encodeURIComponent(turnId)}/continue`,
@@ -11386,15 +10857,11 @@ async function continuePausedTurn(turnId, extraSteps) {
     await syncActiveChat({ preserveScroll: true });
   }
 }
-
 async function stopGeneration() {
   const chatId = state.activeChatId;
   if (!chatId) return;
   const rt = getChatRuntime(chatId);
   const queue = getChatQueue(chatId);
-
-  // If this chat is ONLY queued waiting for an inference slot (no active/waiting turn yet),
-  // cancel its head queued item before dispatch without affecting any other chat!
   if (!isChatRunning(chatId) && !hasPendingApprovalOwner() && !hasPausedContinuationOwner() && isChatQueuedForSlot(chatId) && queue.length > 0) {
     try {
       await api(`/api/chats/${encodeURIComponent(chatId)}/queue/${encodeURIComponent(queue[0].id)}?reason=cancelled_before_dispatch`, {
@@ -11406,7 +10873,6 @@ async function stopGeneration() {
     await syncActiveChat({ preserveScroll: true });
     return;
   }
-
   const targetTurnId = state.activeOwner?.turn_id || rt?.turn_id || null;
   let cancelRes = null;
   try {
@@ -11418,7 +10884,6 @@ async function stopGeneration() {
       }),
     });
   } catch {
-    // ignore
   }
   if (getChatQueue(chatId).length > 0) {
     state.queuePausedByChat[chatId] = true;
@@ -11431,16 +10896,13 @@ async function stopGeneration() {
     setBanner('Approved command was interrupted after starting; partial side effects are possible (inspect workspace before retrying).');
   }
 }
-
 async function stopAndSendReplacement({ fromQueueItem = null } = {}) {
   const chatId = state.activeChatId;
   if (!chatId || !isChatOwnerActive(chatId) || state.stopAndSendInFlight) return;
-
   let replacementText;
   let replacementAttIds;
   let replacementAttNames;
   let fromQueueItemId = null;
-
   if (fromQueueItem) {
     replacementText = String(fromQueueItem.text || '').trim();
     replacementAttIds = Array.isArray(fromQueueItem.attachmentIds) ? fromQueueItem.attachmentIds : [];
@@ -11458,12 +10920,10 @@ async function stopAndSendReplacement({ fromQueueItem = null } = {}) {
     autoResizeComposer();
   }
   if (!replacementText && replacementAttIds.length === 0) return;
-
   state.stopAndSendInFlight = true;
   updateComposerState();
   renderDispatchQueue();
   logDispatchEvent('stop_and_send_requested', { chatId, queueItemId: fromQueueItemId, text: replacementText.slice(0, 60) });
-
   try {
     const res = await api(`/api/chats/${encodeURIComponent(chatId)}/stop-and-send`, {
       method: 'POST',
@@ -11491,8 +10951,6 @@ async function stopAndSendReplacement({ fromQueueItem = null } = {}) {
     }
   }
 }
-
-// ---- Wire Events ----
 els.railChatBtn.addEventListener('click', () => setActiveView('chat'));
 els.railFilesBtn.addEventListener('click', () => setActiveView('files'));
 els.railMemoryBtn.addEventListener('click', () => setActiveView('memory'));
@@ -11511,7 +10969,6 @@ els.railInspectorBtn.addEventListener('click', () => {
 els.railCmdBtn.addEventListener('click', openCommandPalette);
 els.railHelpBtn?.addEventListener('click', () => openHelpSupportDialog({ tab: 'faq' }));
 els.railThemeBtn.addEventListener('click', toggleThemeQuick);
-
 els.toggleExplorerBtn.addEventListener('click', () => {
   if (window.innerWidth <= 1120) {
     state.mobileDrawerOpen = !state.mobileDrawerOpen;
@@ -11532,19 +10989,16 @@ els.inspectorCloseBtn.addEventListener('click', () => {
   savePref(STORAGE_INSPECTOR_KEY, '0');
   applyShellLayout();
 });
-
 els.explorerFilter.addEventListener('input', (e) => {
   state.explorerFilter = e.target.value;
   renderExplorer();
 });
-
 for (const btn of document.querySelectorAll('.fb-dial-btn')) {
   btn.addEventListener('click', () => setDisclosure(btn.dataset.disclosure));
 }
 for (const btn of document.querySelectorAll('.fb-design-btn')) {
   btn.addEventListener('click', () => setDesignMode(btn.dataset.designChoice));
 }
-
 for (const tab of document.querySelectorAll('.fb-set-tab')) {
   tab.addEventListener('click', () => {
     state.activeSettingsTab = tab.dataset.setTab;
@@ -11568,7 +11022,7 @@ els.extRegBrowseBtn?.addEventListener('click', async () => {
   });
   if (picked && els.extRegPath) {
     els.extRegPath.value = picked;
-    const base = picked.split('/').filter(Boolean).pop() || '';
+    const base = picked.split(/[\\/]+/).filter(Boolean).pop() || '';
     if (base && els.extRegId && !els.extRegId.value.trim()) {
       els.extRegId.value = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 40);
     }
@@ -11592,8 +11046,53 @@ els.orModelPickerBtn?.addEventListener('click', (e) => {
 });
 els.orPickerSearch?.addEventListener('input', (e) => {
   state.orPickerSearch = e.target.value;
+  state.orPickerActiveIndex = -1;
   const allChatModels = (state.providerModels.openrouter || []).filter((m) => !m.is_embedding);
   renderOpenRouterPicker(allChatModels, state.activeChat?.selected_model || '', isChatRunning(state.activeChatId));
+});
+els.orPickerSearch?.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+  const pickBtns = Array.from(els.orPickerList?.querySelectorAll('button.or-model-pick-btn') || []);
+  if (!pickBtns.length) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const target = pickBtns[state.orPickerActiveIndex >= 0 ? state.orPickerActiveIndex : 0];
+    target?.click();
+    return;
+  }
+  e.preventDefault();
+  const nextIdx =
+    e.key === 'ArrowDown'
+      ? (state.orPickerActiveIndex + 1) % pickBtns.length
+      : (state.orPickerActiveIndex - 1 + pickBtns.length) % pickBtns.length;
+  state.orPickerActiveIndex = nextIdx;
+  pickBtns.forEach((btn, idx) => {
+    const row = btn.closest('.or-picker-row');
+    row?.classList.toggle('is-kbd-active', idx === nextIdx);
+  });
+  const activeBtn = pickBtns[nextIdx];
+  const parentDet = activeBtn?.closest('details.or-picker-group');
+  if (parentDet && !parentDet.open) parentDet.open = true;
+  activeBtn?.scrollIntoView?.({ block: 'nearest' });
+});
+els.orModelPickerPanel?.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !state.orPickerOpen) return;
+  const focusables = Array.from(
+    els.orModelPickerPanel.querySelectorAll('input, summary, button:not([disabled])'),
+  ).filter((el) => {
+    const det = el.closest('details');
+    return !det || det.open || el.tagName === 'SUMMARY';
+  });
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 });
 document.addEventListener('click', (e) => {
   if (state.orPickerOpen && els.orModelPickerWrap && !els.orModelPickerWrap.contains(e.target)) {
@@ -11611,7 +11110,6 @@ els.settingsFilter.addEventListener('input', (e) => {
   state.settingsFilter = e.target.value;
   applySettingsTabUi();
 });
-
 els.newChatBtn.addEventListener('click', createNewChat);
 els.expWsBindBtn.addEventListener('click', (e) => {
   e.preventDefault();
@@ -11635,8 +11133,6 @@ els.filesBackBtn.addEventListener('click', () => setActiveView('chat'));
 els.memoryBackBtn.addEventListener('click', () => setActiveView('chat'));
 els.settingsBackBtn.addEventListener('click', () => setActiveView('chat'));
 els.settingsCancelBtn.addEventListener('click', () => setActiveView('chat'));
-
-// Live appearance preview inside Settings (applies immediately; Cancel/Back reverts if unsaved)
 for (const ctrl of [
   els.settingUiLanguage,
   els.settingTheme,
@@ -11647,8 +11143,33 @@ for (const ctrl of [
   ctrl?.addEventListener('change', previewAppearanceFromSettingsForm);
 }
 els.cmdCloseX.addEventListener('click', () => els.cmdPaletteDialog.close());
-els.cmdSearchInput.addEventListener('input', renderCommandPaletteList);
-
+els.cmdSearchInput.addEventListener('input', () => {
+  state.cmdActiveIndex = 0;
+  renderCommandPaletteList();
+});
+els.cmdSearchInput.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+  const btns = Array.from(els.cmdList?.querySelectorAll('button.cmd-item') || []);
+  if (!btns.length) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const target = btns[state.cmdActiveIndex >= 0 ? state.cmdActiveIndex : 0];
+    target?.click();
+    return;
+  }
+  e.preventDefault();
+  const nextIdx =
+    e.key === 'ArrowDown'
+      ? (state.cmdActiveIndex + 1) % btns.length
+      : (state.cmdActiveIndex - 1 + btns.length) % btns.length;
+  state.cmdActiveIndex = nextIdx;
+  btns.forEach((b, idx) => {
+    const on = idx === nextIdx;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  btns[nextIdx]?.scrollIntoView?.({ block: 'nearest' });
+});
 els.copyAllBtn.addEventListener('click', copyAllConversation);
 els.refreshModelsBtn.addEventListener('click', () => refreshModels(true));
 els.returnLocalBtn.addEventListener('click', async () => {
@@ -11674,7 +11195,6 @@ if (els.restoreCloudBannerBtn) {
     setBanner('Cloud mode reminder banner re-enabled.');
   });
 }
-
 els.messagesScroll.addEventListener(
   'scroll',
   () => {
@@ -11688,7 +11208,6 @@ els.jumpLatestBtn.addEventListener('click', () => {
   scrollToBottom({ force: true });
   saveCurrentScroll();
 });
-
 els.attachBtn.addEventListener('click', () => els.fileInput.click());
 els.fileInput.addEventListener('change', async () => {
   if (els.fileInput.files?.length) {
@@ -11696,7 +11215,6 @@ els.fileInput.addEventListener('change', async () => {
     els.fileInput.value = '';
   }
 });
-
 function clearDragActive() {
   els.mainPane.classList.remove('drag-active');
 }
@@ -11762,7 +11280,6 @@ document.addEventListener('paste', async (e) => {
 window.addEventListener('dragend', clearDragActive);
 window.addEventListener('blur', clearDragActive);
 document.addEventListener('pointerdown', clearDragActive);
-
 els.toolsToggle.addEventListener('change', async () => {
   if (!state.activeChatId || isChatRunning(state.activeChatId)) return;
   await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
@@ -11771,7 +11288,6 @@ els.toolsToggle.addEventListener('change', async () => {
   });
   await syncActiveChat();
 });
-
 els.webToggle.addEventListener('change', async () => {
   if (!state.activeChatId || isChatRunning(state.activeChatId)) return;
   await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
@@ -11780,23 +11296,55 @@ els.webToggle.addEventListener('change', async () => {
   });
   await syncActiveChat();
 });
-
 els.providerSelect.addEventListener('change', async () => {
-  if (!state.activeChatId || isChatRunning(state.activeChatId)) return;
-  const nextProv = els.providerSelect.value;
+  const rawSel = els.providerSelect.value;
+  if (!state.activeChatId) await loadChats().catch(() => {});
+  const targetChatId = state.activeChatId;
+  if (!targetChatId || isChatRunning(targetChatId)) return;
+  if (rawSel === 'vool_hybrid') {
+    await Promise.all([refreshModels(false, 'ollama'), refreshModels(false, 'local_openai')]).catch(() => {});
+    const ollamaAvail = (state.providerModels.ollama || []).filter((m) => !m.is_embedding);
+    const localSrvAvail = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding);
+    const localProv = ollamaAvail.length > 0 ? 'ollama' : localSrvAvail.length > 0 ? 'local_openai' : 'ollama';
+    const localAvail = localProv === 'ollama' ? ollamaAvail : localSrvAvail;
+    const gearTag = state.hardwareAdvice?.gear?.champion?.tag || null;
+    const chosenLocal = (gearTag && localAvail.find((m) => m.name === gearTag || m.name.startsWith(`${gearTag}`)))?.name || localAvail[0]?.name || null;
+    await api(`/api/chats/${encodeURIComponent(targetChatId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ routing_mode: 'vool_hybrid', provider: localProv, selected_model: chosenLocal }),
+    });
+    if (state.activeChatId === targetChatId) await syncActiveChat();
+    if (!isVoolSparkUsable()) openCloudPassDialog();
+    return;
+  }
+  const nextProv = rawSel;
+  if (state.activeChat?.id === targetChatId && state.activeChat?.routing_mode !== 'vool_hybrid' && state.activeChat?.provider === nextProv && state.activeChat?.selected_model) return;
+  const prevModelSnap = state.activeChat?.selected_model || null;
   await refreshModels(false, nextProv);
+  if (state.activeChatId !== targetChatId || isChatRunning(targetChatId)) return;
+  if (state.activeChat?.id === targetChatId && state.activeChat?.routing_mode !== 'vool_hybrid' && state.activeChat?.provider === nextProv && state.activeChat?.selected_model && state.activeChat.selected_model !== prevModelSnap) return;
   const avail = (state.providerModels[nextProv] || []).filter((m) => !m.is_embedding);
-  const chosenModel = avail[0]?.name || null;
-  if (chosenModel || (nextProv === 'openrouter' && state.openRouterConfigured)) {
+  const hasModel = (id) => Boolean(id && avail.some((m) => m.name === id));
+  const savedDef = state.settings?.default_provider === nextProv && hasModel(state.settings?.default_model) ? state.settings.default_model : null;
+  const orPref = nextProv === 'openrouter'
+    ? (['deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-chat', 'google/gemini-3.5-flash-lite', 'anthropic/claude-haiku-5.5'].find(hasModel) || avail.find((m) => String(m.name || '').startsWith('deepseek/deepseek-v4.1-flash'))?.name || null)
+    : null;
+  const chosenModel = nextProv === 'vool_cloud' ? (savedDef && savedDef !== 'vool/auto' ? savedDef : 'vool/mind') : (savedDef || orPref || avail[0]?.name || null);
+  if (chosenModel && (nextProv !== 'vool_cloud' || isVoolSparkUsable())) {
     persistDefaultProviderAndModel(nextProv, chosenModel);
   }
-  await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
+  await api(`/api/chats/${encodeURIComponent(targetChatId)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ provider: nextProv, selected_model: chosenModel }),
+    body: JSON.stringify({ routing_mode: 'pinned', provider: nextProv, selected_model: chosenModel }),
   });
-  await syncActiveChat();
+  if (state.activeChatId === targetChatId) await syncActiveChat();
+  if (nextProv === 'ollama' && isZeroModelSetupState() && !state.setupScanResult) {
+    runInteractiveLocalScan({ silentFocus: true });
+  }
+  if (nextProv === 'vool_cloud' && !isVoolSparkUsable()) {
+    openCloudPassDialog();
+  }
 });
-
 els.modelSelect.addEventListener('change', async () => {
   const nextModel = els.modelSelect.value;
   els.modelMetaPill.textContent = formatModelMeta(nextModel);
@@ -11808,12 +11356,12 @@ els.modelSelect.addEventListener('change', async () => {
   });
   await syncActiveChat();
 });
-
 if (els.providerStatusPill) {
   els.providerStatusPill.addEventListener('click', () => {
     const prov = activeProvider();
+    if (prov === 'vool_cloud') { openCloudPassDialog(); return; }
     if (prov === 'openrouter' && !state.openRouterConfigured) {
-      state.settingsTab = 'model';
+      state.activeSettingsTab = 'model';
       setActiveView('settings');
       setTimeout(() => els.openRouterKeyInput?.focus(), 60);
       return;
@@ -11821,9 +11369,24 @@ if (els.providerStatusPill) {
     refreshModels(true, prov);
   });
 }
-
 els.secretProviderSelect?.addEventListener('change', () => syncSelectedSecretProviderUi());
-
+els.refreshKeychainSecretsBtn?.addEventListener('click', async () => {
+  if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = 'Refreshing OS Keychain / Blind Skill Vault…';
+  try {
+    const r = await api('/api/secrets/refresh', { method: 'POST', body: '{}' });
+    if (r?.secrets_status) {
+      state.secretsStatus = r.secrets_status;
+      state.voolCloudConfigured = Boolean(r.secrets_status.vool_cloud_token);
+    }
+    if (Array.isArray(r?.extensions)) state.extensions = r.extensions;
+    if (r?.active_summary) state.extensionsSummary = r.active_summary;
+    updateSecretsStatusUi();
+    renderExtensionsPanel();
+    if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✓ Reloaded secrets from ${state.secretsStatus?.storage || 'OS Keychain'}.`;
+  } catch (err) {
+    if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✗ ${err?.message || 'Keychain refresh failed.'}`;
+  }
+});
 els.verifySelectedKeyBtn?.addEventListener('click', async () => {
   const key = getSelectedSettingsSecretKey();
   const val = els.openRouterKeyInput.value.trim();
@@ -11848,11 +11411,22 @@ els.verifySelectedKeyBtn?.addEventListener('click', async () => {
     if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✗ ${err?.message || 'Verification failed'}`;
   }
 });
-
 els.saveOpenRouterKeyBtn.addEventListener('click', async () => {
   const key = getSelectedSettingsSecretKey();
   const val = els.openRouterKeyInput.value.trim();
   if (!val || !key) return;
+  if (key === 'vool_cloud_token') {
+    const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: 'vool_cloud_token', value: val }) });
+    state.secretsStatus = res.secrets_status;
+    state.voolCloudConfigured = Boolean(res.secrets_status?.vool_cloud_token);
+    els.openRouterKeyInput.value = '';
+    updateSecretsStatusUi();
+    if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✓ Saved VOOL Spark token in ${res.storage || 'OS Keychain'}`;
+    await refreshVoolCloudFuelStatus().catch(() => {});
+    renderModelSelector();
+    updateComposerState();
+    return;
+  }
   if (key === 'openrouter_api_key') {
     const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: 'openrouter_api_key', value: val }) });
     state.secretsStatus = res.secrets_status;
@@ -11869,7 +11443,6 @@ els.saveOpenRouterKeyBtn.addEventListener('click', async () => {
   });
   if (ok) els.openRouterKeyInput.value = '';
 });
-
 els.clearOpenRouterKeyBtn.addEventListener('click', async () => {
   const key = getSelectedSettingsSecretKey();
   if (!key) return;
@@ -11890,17 +11463,21 @@ els.clearOpenRouterKeyBtn.addEventListener('click', async () => {
   state.secretsStatus = res.secrets_status;
   updateSecretsStatusUi();
   if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `Cleared ${key} from Keychain.`;
+  if (key === 'vool_cloud_token') {
+    state.voolCloudConfigured = false;
+    state.voolCloudPass = null;
+    renderVoolCloudFuelPill();
+    renderModelSelector();
+    updateComposerState();
+  }
   if (key === 'openrouter_api_key') {
     state.providerModels.openrouter = [];
     renderModelSelector();
     updateComposerState();
   }
 });
-
-// ---- Help, FAQ & Zero-PII Private Bug Report Dialog ----
 let bugReportTargetTurnId = null;
 let bugPreviewDebounceTimer = null;
-
 function setHelpDialogTab(tab = 'faq') {
   const isBug = tab === 'bug';
   els.helpTabFaqBtn?.classList.toggle('is-active', !isBug);
@@ -11910,7 +11487,6 @@ function setHelpDialogTab(tab = 'faq') {
   els.helpPanelFaq?.classList.toggle('hidden', isBug);
   els.helpPanelBug?.classList.toggle('hidden', !isBug);
 }
-
 async function refreshScrubbedBugReportPreview() {
   if (!els.bugReportPreview) return;
   try {
@@ -11931,7 +11507,6 @@ async function refreshScrubbedBugReportPreview() {
     if (els.bugReportStatus) els.bugReportStatus.textContent = `Could not prepare preview: ${err?.message || 'error'}`;
   }
 }
-
 function openHelpSupportDialog({ tab = 'faq', turnId = null, scope = 'selected_turn' } = {}) {
   const dlg = els.helpSupportDialog;
   if (!dlg) return;
@@ -11948,9 +11523,7 @@ function openHelpSupportDialog({ tab = 'faq', turnId = null, scope = 'selected_t
     setTimeout(() => els.bugReportNotes?.focus(), 40);
   }
 }
-
 let activeFaqCategory = 'all';
-
 function syncFaqToggleAllAria() {
   const acc = els.helpFaqAccordion;
   const btn = els.helpFaqToggleAllBtn;
@@ -11961,7 +11534,6 @@ function syncFaqToggleAllAria() {
   const allOpen = visibleItems.length > 0 && visibleItems.every((d) => d.open);
   btn.setAttribute('aria-expanded', String(allOpen));
 }
-
 function filterHelpFaqItems() {
   const acc = els.helpFaqAccordion;
   if (!acc) return;
@@ -11976,7 +11548,6 @@ function filterHelpFaqItems() {
   }
   syncFaqToggleAllAria();
 }
-
 els.topbarLangSelect?.addEventListener('change', () => persistQuickUiLanguage(els.topbarLangSelect.value));
 els.settingsTopLangSelect?.addEventListener('change', () => persistQuickUiLanguage(els.settingsTopLangSelect.value));
 els.helpFaqSearch?.addEventListener('input', () => filterHelpFaqItems());
@@ -12001,7 +11572,6 @@ els.helpFaqToggleAllBtn?.addEventListener('click', () => {
   syncFaqToggleAllAria();
 });
 els.helpFaqAccordion?.addEventListener('toggle', () => syncFaqToggleAllAria(), { capture: true });
-
 els.helpSupportCloseX?.addEventListener('click', () => els.helpSupportDialog?.close('close'));
 els.helpTabFaqBtn?.addEventListener('click', () => setHelpDialogTab('faq'));
 els.helpTabBugBtn?.addEventListener('click', () => {
@@ -12047,7 +11617,6 @@ els.bugReportSubmitBtn?.addEventListener('click', async () => {
     els.bugReportSubmitBtn.disabled = false;
   }
 });
-
 els.saveSearchKeyBtn.addEventListener('click', async () => {
   const val = els.searchKeyInput.value.trim();
   if (!val) return;
@@ -12058,7 +11627,6 @@ els.saveSearchKeyBtn.addEventListener('click', async () => {
   els.searchKeyInput.value = '';
   setBanner(`Saved ${keyName} securely (${res.storage}).`);
 });
-
 els.exportDiagBtn.addEventListener('click', async () => {
   try {
     const bundle = await api('/api/diagnostics/bundle');
@@ -12074,7 +11642,6 @@ els.exportDiagBtn.addEventListener('click', async () => {
     setBanner(`Diagnostic export failed: ${err.message}`);
   }
 });
-
 els.settingsForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const maxOutRaw = els.settingMaxOutput.value.trim();
@@ -12135,20 +11702,23 @@ els.settingsForm.addEventListener('submit', async (e) => {
     context_cap_override: els.settingCtxOverride.value ? Number(els.settingCtxOverride.value) : null,
     keep_alive: els.settingKeepAlive.value.trim() || null,
   };
-  const data = await api('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) });
-  state.settings = data.settings;
-  state.actionPinConfigured = Boolean(data.action_pin_configured);
-  state.secretsStatus = data.secrets_status;
-  applyAppearance(state.settings);
-  if (els.langDetectBanner && state.settings?.ui_language_prompted) {
-    els.langDetectBanner.classList.add('hidden');
+  try {
+    const data = await api('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) });
+    state.settings = data.settings;
+    state.actionPinConfigured = Boolean(data.action_pin_configured);
+    state.secretsStatus = data.secrets_status;
+    applyAppearance(state.settings);
+    if (els.langDetectBanner && state.settings?.ui_language_prompted) {
+      els.langDetectBanner.classList.add('hidden');
+    }
+    updatePermissionStatusUi();
+    setActiveView('chat');
+    renderToolsHeader();
+    renderTranscript({ preserveScroll: true });
+  } catch (err) {
+    setBanner(err?.message || 'Failed to save settings.');
   }
-  updatePermissionStatusUi();
-  setActiveView('chat');
-  renderToolsHeader();
-  renderTranscript({ preserveScroll: true });
 });
-
 if (els.resetAppearanceBtn) {
   els.resetAppearanceBtn.addEventListener('click', async () => {
     const data = await api('/api/settings', {
@@ -12170,7 +11740,6 @@ if (els.resetAppearanceBtn) {
     setBanner('Appearance reset to Forge Bench defaults.');
   });
 }
-
 els.composerForm.addEventListener('submit', (e) => {
   e.preventDefault();
   sendMessage();
@@ -12180,7 +11749,6 @@ if (els.stopAndSendBtn) {
   els.stopAndSendBtn.addEventListener('click', () => stopAndSendReplacement());
 }
 let lastShortcutExpansion = null;
-
 function tryExpandComposerShortcut(trailingSpace = false) {
   const map = state.settings?.text_shortcuts;
   if (!map || typeof map !== 'object' || !els.composerInput) return false;
@@ -12209,205 +11777,14 @@ function tryExpandComposerShortcut(trailingSpace = false) {
   updateComposerState();
   return true;
 }
-
-function renderActionPinSettingsUi() {
-  if (!els.actionPinStatusBadge) return;
-  const configured = Boolean(state.actionPinConfigured);
-  els.actionPinStatusBadge.textContent = configured ? 'Configured (PBKDF2)' : 'Not configured';
-  els.actionPinStatusBadge.classList.toggle('status-committed', configured);
-  if (els.actionPinCurrentInput) {
-    els.actionPinCurrentInput.classList.toggle('hidden', !configured);
-    els.actionPinCurrentInput.value = '';
-  }
-  if (els.actionPinNewInput) els.actionPinNewInput.value = '';
-  if (els.actionPinSaveBtn) els.actionPinSaveBtn.textContent = configured ? 'Change PIN' : 'Set PIN';
-  if (els.actionPinClearBtn) els.actionPinClearBtn.classList.toggle('hidden', !configured);
-}
-
-function renderShortcutsSettingsUi() {
-  if (!els.shortcutList) return;
-  els.shortcutList.textContent = '';
-  const map = state.settings?.text_shortcuts && typeof state.settings.text_shortcuts === 'object' ? state.settings.text_shortcuts : {};
-  const entries = Object.entries(map);
-  if (!entries.length) {
-    els.shortcutList.appendChild(makeEl('div', { className: 'field-help' }, 'No personal typing shortcuts configured yet.'));
-    return;
-  }
-  for (const [trig, rep] of entries) {
-    const row = makeEl('div', { className: 'shortcut-item-row' });
-    row.appendChild(makeEl('span', { className: 'mono wrap-anywhere' }, `${trig} → ${rep}`));
-    const rmBtn = makeEl('button', { type: 'button', className: 'btn-sm' }, 'Remove');
-    rmBtn.addEventListener('click', async () => {
-      const next = { ...(state.settings?.text_shortcuts || {}) };
-      delete next[trig];
-      const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ text_shortcuts: next }) });
-      state.settings = res.settings;
-      renderShortcutsSettingsUi();
-    });
-    row.appendChild(rmBtn);
-    els.shortcutList.appendChild(row);
-  }
-}
-
-if (els.shortcutAddBtn) {
-  els.shortcutAddBtn.addEventListener('click', async () => {
-    const trig = String(els.shortcutTriggerInput?.value || '').trim();
-    const rep = String(els.shortcutReplacementInput?.value || '').trim();
-    if (!trig || /\s/.test(trig) || !rep) {
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = 'Trigger must be a single token (no spaces) with a non-empty replacement.';
-      return;
-    }
-    try {
-      const next = { ...(state.settings?.text_shortcuts || {}), [trig]: rep };
-      const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ text_shortcuts: next }) });
-      state.settings = res.settings;
-      if (els.shortcutTriggerInput) els.shortcutTriggerInput.value = '';
-      if (els.shortcutReplacementInput) els.shortcutReplacementInput.value = '';
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = `Saved shortcut "${trig}".`;
-      renderShortcutsSettingsUi();
-    } catch (err) {
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = err.message || 'Could not save shortcut.';
-    }
-  });
-}
-
-if (els.shortcutImportMacosBtn) {
-  els.shortcutImportMacosBtn.addEventListener('click', async () => {
-    try {
-      const data = await api('/api/system/text-replacements');
-      const incoming = data?.replacements && typeof data.replacements === 'object' ? data.replacements : {};
-      const count = Object.keys(incoming).length;
-      if (!count) {
-        if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = 'No macOS single-word Text Replacements found.';
-        return;
-      }
-      const merged = { ...incoming, ...(state.settings?.text_shortcuts || {}) };
-      const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ text_shortcuts: merged }) });
-      state.settings = res.settings;
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = `Imported ${count} ${IS_WINDOWS_UI ? 'system' : 'macOS'} Text Replacement(s).`;
-      renderShortcutsSettingsUi();
-    } catch (err) {
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = err.message || 'Import failed.';
-    }
-  });
-}
-
-if (els.actionPinSaveBtn) {
-  els.actionPinSaveBtn.addEventListener('click', async () => {
-    const newPin = String(els.actionPinNewInput?.value || '').trim();
-    const curPin = String(els.actionPinCurrentInput?.value || '').trim();
-    if (!/^[0-9]{4,6}$/.test(newPin)) {
-      els.actionPinNewInput?.setAttribute('aria-invalid', 'true');
-      els.actionPinNewInput?.focus();
-      const msg = '✗ Action PIN must be 4 to 6 numeric digits (0–9).';
-      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
-      setBanner(msg);
-      return;
-    }
-    if (state.actionPinConfigured && !/^[0-9]{4,6}$/.test(curPin)) {
-      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'true');
-      els.actionPinCurrentInput?.focus();
-      const msg = '✗ Enter your current 4–6 digit Action PIN in the first box to change it.';
-      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
-      setBanner(msg);
-      return;
-    }
-    try {
-      const res = await api('/api/security/action-pin', { method: 'POST', body: JSON.stringify({ current_pin: curPin, new_pin: newPin }) });
-      els.actionPinNewInput?.setAttribute('aria-invalid', 'false');
-      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'false');
-      state.actionPinConfigured = Boolean(res.action_pin_configured);
-      renderActionPinSettingsUi();
-      const okMsg = '✓ High-Risk Action PIN saved & active in OS Keychain.';
-      if (els.actionPinMsg) els.actionPinMsg.textContent = okMsg;
-      setBanner(okMsg);
-    } catch (err) {
-      const failMsg = `✗ ${err.message || 'Failed updating Action PIN.'}`;
-      if (els.actionPinMsg) els.actionPinMsg.textContent = failMsg;
-      setBanner(failMsg);
-    }
-  });
-}
-
-if (els.actionPinClearBtn) {
-  els.actionPinClearBtn.addEventListener('click', async () => {
-    const curPin = String(els.actionPinCurrentInput?.value || '').trim();
-    if (state.actionPinConfigured && !/^[0-9]{4,6}$/.test(curPin)) {
-      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'true');
-      els.actionPinCurrentInput?.focus();
-      const msg = '✗ Enter your current 4–6 digit Action PIN to clear it.';
-      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
-      setBanner(msg);
-      return;
-    }
-    try {
-      const res = await api('/api/security/action-pin', { method: 'POST', body: JSON.stringify({ action: 'clear', current_pin: curPin }) });
-      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'false');
-      state.actionPinConfigured = Boolean(res.action_pin_configured);
-      renderActionPinSettingsUi();
-      const okMsg = '✓ High-Risk Action PIN cleared from OS Keychain.';
-      if (els.actionPinMsg) els.actionPinMsg.textContent = okMsg;
-      setBanner(okMsg);
-    } catch (err) {
-      const failMsg = `✗ ${err.message || 'Enter current PIN to clear.'}`;
-      if (els.actionPinMsg) els.actionPinMsg.textContent = failMsg;
-      setBanner(failMsg);
-    }
-  });
-}
-
-function buildAuditFilename(chatId, ext) {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
-  return `vool-audit-${String(chatId || 'chat').slice(-8)}-${stamp}.${ext}`;
-}
-
-async function downloadActiveChatAudit(fmt) {
-  const chatId = state.activeChatId;
-  if (!chatId) return;
-  try {
-    const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/export?format=${encodeURIComponent(fmt)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const bodyText = await res.text();
-    const mime = fmt === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
-    const blob = new Blob([bodyText], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = buildAuditFilename(chatId, fmt);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    if (els.auditExportDialog?.open) els.auditExportDialog.close('downloaded');
-  } catch (err) {
-    setBanner(`Audit download failed: ${err.message}`);
-  }
-}
-
-if (els.inspectorDownloadBtn) {
-  els.inspectorDownloadBtn.addEventListener('click', () => {
-    if (!state.activeChatId) {
-      setBanner('Select or start a chat first to download its audit record.');
-      return;
-    }
-    if (els.auditExportMeta) {
-      els.auditExportMeta.textContent = `Chat: ${state.activeChat?.title || 'New chat'} (${state.activeChatId}) · ${(state.turns || []).length} turn(s)`;
-    }
-    els.auditExportDialog?.showModal();
-  });
-}
-if (els.auditCancelBtn) {
-  els.auditCancelBtn.addEventListener('click', () => els.auditExportDialog?.close('cancel'));
-}
-if (els.auditDownloadMdBtn) {
-  els.auditDownloadMdBtn.addEventListener('click', () => downloadActiveChatAudit('md'));
-}
-if (els.auditDownloadJsonBtn) {
-  els.auditDownloadJsonBtn.addEventListener('click', () => downloadActiveChatAudit('json'));
-}
-
+({ renderActionPinSettingsUi, renderShortcutsSettingsUi } = mountPinShortcutsAndAuditUi({
+  els,
+  state,
+  api,
+  makeEl,
+  setBanner,
+  isWindowsUi: IS_WINDOWS_UI,
+}));
 els.composerInput.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Backspace' && lastShortcutExpansion) {
@@ -12446,8 +11823,6 @@ els.composerInput.addEventListener('input', () => {
   autoResizeComposer();
   updateComposerState();
 });
-
-// Global Workbench Shortcuts (⌘K Command Palette, ⌘, Settings, Esc Drawers)
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -12463,13 +11838,9 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
-
-// Listen to OS color-scheme changes when theme=system (Modern Web Guidance)
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
   updateThemeRailIcon();
 });
-
-// ---- Replay Queue Seed for F18 + Same-Origin Gallery Sync + Deterministic Render Perf ----
 function ensureDemoQueueForF18(chatId) {
   if (chatId !== 'chat_f18_streaming_cancel_queue') return;
   const existing = getChatQueue(chatId);
@@ -12499,12 +11870,10 @@ function ensureDemoQueueForF18(chatId) {
   ];
   state.queuePausedByChat[chatId] = true;
 }
-
 window.addEventListener('message', async (e) => {
   if (e.origin !== window.location.origin) return;
   const msg = e.data;
   if (!msg || typeof msg !== 'object') return;
-
   if (msg.type === 'goblin-gallery-sync') {
     let needsRerender = false;
     if (msg.design && VALID_DESIGNS.has(msg.design) && msg.design !== state.design) {
@@ -12586,8 +11955,6 @@ window.addEventListener('message', async (e) => {
     runEverydayCookingReplayDemo();
   }
 });
-
-// Close Everyday ⋯ popover menu on outside click or Escape
 document.addEventListener('click', () => {
   if (state.everydayOpenMenuTurnId) {
     state.everydayOpenMenuTurnId = null;
@@ -12600,8 +11967,6 @@ document.addEventListener('keydown', (ev) => {
     renderTranscript({ preserveScroll: true });
   }
 });
-
-// Zero-inference deterministic replay of "Initial reasoning while cooking -> Answer inserts above -> tucks into ⋯ menu"
 function runEverydayCookingReplayDemo() {
   if (!state.turns.length) return;
   if (state.cookingDemoTimer) {
@@ -12618,14 +11983,11 @@ function runEverydayCookingReplayDemo() {
         'Inspecting local runtime build, context budget (24,576 effective / 262,144 native), and mounted storage volumes…',
     );
   const origDispSegments = target.disposition?.thinking_segments;
-
   state.everydayOpenMenuTurnId = null;
   if (els.messagesScroll) els.messagesScroll.scrollTop = 0;
-
   let step = 0;
   const cookSteps = 7;
   const ansSteps = 8;
-
   target.status = 'streaming';
   target.assistant_text = '';
   target.thinking_text = origThink.slice(0, Math.max(24, Math.floor(origThink.length / cookSteps)));
@@ -12633,7 +11995,6 @@ function runEverydayCookingReplayDemo() {
     target.disposition = { ...target.disposition, thinking_segments: [] };
   }
   renderTranscript({ preserveScroll: true });
-
   state.cookingDemoTimer = setInterval(() => {
     step += 1;
     if (step <= cookSteps) {
@@ -12660,7 +12021,6 @@ function runEverydayCookingReplayDemo() {
     }
   }, 210);
 }
-
 if (IS_EMBED) {
   els.messagesScroll.addEventListener(
     'scroll',
@@ -12674,7 +12034,6 @@ if (IS_EMBED) {
     { passive: true },
   );
 }
-
 window.__goblinMeasureRenderPerf = (iterations = 15) => {
   const times = [];
   for (let i = 0; i < iterations; i++) {
@@ -12701,7 +12060,6 @@ window.__goblinMeasureRenderPerf = (iterations = 15) => {
     memHeapBytes,
   };
 };
-
 async function markOnboardingComplete(extraPatch = {}) {
   try {
     const res = await api('/api/settings', {
@@ -12710,15 +12068,12 @@ async function markOnboardingComplete(extraPatch = {}) {
     });
     if (res?.settings) state.settings = res.settings;
   } catch {
-    // non-fatal
   }
 }
-
 async function openOnboardingDialog() {
   if (!els.onboardingDialog || !els.onboardingDialogContent) return;
   const content = els.onboardingDialogContent;
   content.textContent = '';
-
   content.appendChild(
     makeEl(
       'p',
@@ -12726,8 +12081,6 @@ async function openOnboardingDialog() {
       'VOOL runs locally on your machine with zero hidden background inference. Pick your model and optional default folder below — or skip straight to chat.',
     ),
   );
-
-  // Step 1: Model runtime status (Ollama + optional OpenRouter)
   const stepModel = makeEl('section', { className: 'onboarding-step' });
   stepModel.appendChild(makeEl('h2', { className: 'onboarding-step-title' }, '1. Local Model or Cloud Provider'));
   const ollamaModels = (state.providerModels?.ollama || []).filter((m) => !m.is_embedding);
@@ -12743,7 +12096,6 @@ async function openOnboardingDialog() {
           : 'Local Ollama not running on 127.0.0.1:11434 (start/install Ollama for $0 offline mode, or enter an OpenRouter key below)',
     ),
   );
-
   const modelSelect = makeEl('select', { className: 'ctl-select mono', id: 'onboarding-model-select', 'aria-label': 'Default local model' });
   if (ollamaOk) {
     const preferred =
@@ -12759,7 +12111,6 @@ async function openOnboardingDialog() {
     modelField.append(makeEl('span', { className: 'field-label' }, 'Default local model'), modelSelect);
     stepModel.appendChild(modelField);
   }
-
   const orKeyInput = makeEl('input', {
     type: 'password',
     id: 'onboarding-openrouter-key',
@@ -12773,8 +12124,6 @@ async function openOnboardingDialog() {
   orField.append(makeEl('span', { className: 'field-label' }, 'Optional OpenRouter API key'), orKeyInput);
   stepModel.appendChild(orField);
   content.appendChild(stepModel);
-
-  // Step 2: Native Working Folder selection
   const stepFolder = makeEl('section', { className: 'onboarding-step' });
   stepFolder.appendChild(makeEl('h2', { className: 'onboarding-step-title' }, '2. Default Working Folder (Optional)'));
   stepFolder.appendChild(
@@ -12811,17 +12160,14 @@ async function openOnboardingDialog() {
   folderRow.appendChild(clearFolderBtn);
   stepFolder.appendChild(folderRow);
   content.appendChild(stepFolder);
-
   const errBox = makeEl('div', { className: 'plan-result-error hidden', id: 'onboarding-error' });
   content.appendChild(errBox);
-
   const actions = makeEl('div', { className: 'modal-actions' });
   const skipBtn = makeEl('button', { type: 'button', className: 'btn-sm', id: 'onboarding-skip-btn' }, 'Skip for now');
   skipBtn.addEventListener('click', async () => {
     await markOnboardingComplete();
     els.onboardingDialog.close('skip');
   });
-
   const startBtn = makeEl('button', { type: 'button', className: 'btn-primary-sm', id: 'onboarding-start-btn' }, 'Get started');
   startBtn.autofocus = true;
   startBtn.addEventListener('click', async () => {
@@ -12890,13 +12236,11 @@ async function openOnboardingDialog() {
   });
   actions.append(skipBtn, startBtn);
   content.appendChild(actions);
-
   els.onboardingDialog.returnValue = '';
   if (!els.onboardingDialog.open) {
     els.onboardingDialog.showModal();
   }
 }
-
 if (els.onboardingCloseX) {
   els.onboardingCloseX.addEventListener('click', async () => {
     await markOnboardingComplete();
@@ -12933,156 +12277,6 @@ if (els.settingDefaultWsClear) {
     if (els.settingDefaultWorkspace) els.settingDefaultWorkspace.value = '';
   });
 }
-
-const STORAGE_LAST_UPDATE_CHECK_KEY = 'vool_goblin_last_update_check_ms';
-const UPDATE_CHECK_INTERVAL_MS = 24 * 3600 * 1000;
-
-function renderUpdatePillUi() {
-  if (!els.updatePill) return;
-  const info = state.updateInfo;
-  if (!info || !info.update_available) {
-    els.updatePill.classList.add('hidden');
-    els.updatePill.textContent = '';
-    return;
-  }
-  const shortVer = info.short_version || info.latest_version;
-  els.updatePill.textContent = t('topbar.update_pill', { ver: shortVer });
-  els.updatePill.title = `Signed update v${info.latest_version} available — click to download & verify`;
-  els.updatePill.classList.remove('hidden');
-}
-
-function renderUpdateDialogContent() {
-  if (!els.updateDialogContent) return;
-  const info = state.updateInfo;
-  els.updateDialogContent.textContent = '';
-  if (!info) return;
-
-  const box = makeEl('div', { className: 'update-modal-box' });
-  box.appendChild(
-    makeEl(
-      'p',
-      { className: 'field-help' },
-      `Current: v${info.current_version} → Available: v${info.latest_version}${info.published_at ? ` (${info.published_at.slice(0, 10)})` : ''}`,
-    ),
-  );
-
-  box.appendChild(
-    makeEl('span', { className: 'update-verify-badge' }, 'Ed25519 Manifest Signature Verified · Zero Telemetry'),
-  );
-
-  box.appendChild(
-    makeEl(
-      'div',
-      { className: 'update-preserve-banner' },
-      info.preservation_notice ||
-        '100% of your chats, memories, skills, Vault backups, and Keychain secrets in VOOL-Goblin are preserved across updates.',
-    ),
-  );
-
-  if (info.notes_summary) {
-    box.appendChild(makeEl('div', { className: 'update-notes-box' }, info.notes_summary));
-  }
-
-  if (state.updateError) {
-    box.appendChild(makeEl('p', { className: 'setup-warn-note' }, state.updateError));
-  }
-
-  const actions = makeEl('div', { className: 'modal-actions modal-actions-start' });
-  if (!state.updateDownloaded) {
-    const dlBtn = makeEl(
-      'button',
-      { className: 'btn-primary-sm', attrs: { type: 'button' } },
-      state.updateDownloading
-        ? t('update.downloading')
-        : t('update.download_verify', { file: info.platform_asset?.filename || 'package' }),
-    );
-    dlBtn.disabled = state.updateDownloading;
-    dlBtn.addEventListener('click', () => downloadSignedUpdate());
-    actions.appendChild(dlBtn);
-  } else {
-    box.appendChild(
-      makeEl(
-        'span',
-        { className: 'update-verify-badge' },
-        `Verified SHA-256: ${String(state.updateDownloaded.sha256 || '').slice(0, 16)}… (${state.updateDownloaded.filename})`,
-      ),
-    );
-    const dlName = String(state.updateDownloaded.filename || '').toLowerCase();
-    if (dlName.endsWith('.dmg')) {
-      const applyBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Install & Relaunch VOOL');
-      applyBtn.addEventListener('click', async () => {
-        applyBtn.disabled = true;
-        applyBtn.textContent = 'Installing & Relaunching…';
-        try {
-          await api('/api/updates/apply', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename }) });
-        } catch {
-          applyBtn.disabled = false;
-          applyBtn.textContent = 'Install & Relaunch VOOL';
-          api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate());
-        }
-      });
-      actions.appendChild(applyBtn);
-      const mountBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, 'Open Verified Installer (.dmg)');
-      mountBtn.addEventListener('click', () =>
-        api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()),
-      );
-      actions.appendChild(mountBtn);
-    } else if (dlName.endsWith('.exe')) {
-      const exeBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Run Verified Installer (.exe)');
-      exeBtn.addEventListener('click', () =>
-        api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()),
-      );
-      actions.appendChild(exeBtn);
-    }
-    const revBtn = makeEl(
-      'button',
-      { className: dlName.endsWith('.dmg') || dlName.endsWith('.exe') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } },
-      t('update.open_reveal'),
-    );
-    revBtn.addEventListener('click', () => revealDownloadedUpdate());
-    actions.appendChild(revBtn);
-  }
-
-  const closeBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, t('update.close'));
-  closeBtn.addEventListener('click', () => els.updateDialog?.close());
-  actions.appendChild(closeBtn);
-  box.appendChild(actions);
-
-  els.updateDialogContent.appendChild(box);
-}
-
-function openUpdateDialog() {
-  if (!els.updateDialog || !state.updateInfo) return;
-  renderUpdateDialogContent();
-  if (!els.updateDialog.open) {
-    els.updateDialog.showModal();
-  }
-}
-
-async function downloadSignedUpdate() {
-  if (state.updateDownloading) return;
-  state.updateDownloading = true;
-  state.updateError = null;
-  renderUpdateDialogContent();
-  try {
-    const res = await fetch('/api/updates/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok || !data.verified) {
-      throw new Error(data.error || `Verification failed (${data.error_code || res.status})`);
-    }
-    state.updateDownloaded = data;
-  } catch (err) {
-    state.updateError = `Download / verification rejected: ${err?.message || 'Unknown error'}`;
-  } finally {
-    state.updateDownloading = false;
-    renderUpdateDialogContent();
-  }
-}
-
 async function revealDownloadedUpdate() {
   const dl = state.updateDownloaded;
   if (!dl?.file_path) return;
@@ -13101,52 +12295,29 @@ async function revealDownloadedUpdate() {
     renderUpdateDialogContent();
   }
 }
-
-async function runUpdateCheck({ silent = false } = {}) {
-  try {
-    const res = await fetch(`/api/updates/check${silent ? '?silent=1' : ''}`);
-    const data = await res.json().catch(() => ({}));
-    if (data?.checked) {
-      savePref(STORAGE_LAST_UPDATE_CHECK_KEY, Date.now());
-    }
-    if (data?.ok && data.update_available) {
-      state.updateInfo = data;
-      state.updateDownloaded = null;
-      state.updateError = null;
-      renderUpdatePillUi();
-      if (!silent) {
-        if (els.updateCheckStatus) {
-          els.updateCheckStatus.textContent = `Signed update v${data.latest_version} is available!`;
-        }
-        openUpdateDialog();
-      }
-      return data;
-    }
-    if (!silent && els.updateCheckStatus) {
-      els.updateCheckStatus.textContent = data?.ok
-        ? `VOOL is up to date (v${data.current_version || state.provenance?.version || '1.0.0'}).`
-        : `Update check unavailable: ${data?.error || 'offline or unreachable'}`;
-    }
-    return data;
-  } catch {
-    if (!silent && els.updateCheckStatus) {
-      els.updateCheckStatus.textContent = 'Update check unavailable while offline.';
-    }
-    return null;
-  }
-}
-
-function maybeRunBackgroundUpdateCheck() {
-  if (state.settings && state.settings.check_updates === false) return;
-  const lastRaw = Number(loadSavedPref(STORAGE_LAST_UPDATE_CHECK_KEY, '0'));
-  if (Number.isFinite(lastRaw) && lastRaw > 0 && Date.now() - lastRaw < UPDATE_CHECK_INTERVAL_MS) {
-    return;
-  }
-  runUpdateCheck({ silent: true }).catch(() => {});
-}
-
+const updateNotifier = createUpdateNotifierController({
+  state,
+  els,
+  makeEl,
+  t,
+  api,
+  isEmbed: IS_EMBED,
+  dmgMountLabel: 'Open Verified Installer (.dmg)',
+  revealDownloadedUpdate,
+  syncDockAndBellBadge,
+});
+function renderUpdatePillUi() { updateNotifier.renderUpdatePillUi(); }
+function renderUpdateDialogContent() { updateNotifier.renderUpdateDialogContent(); }
+function openUpdateDialog() { updateNotifier.openUpdateDialog(); }
+function hasUnreadUpdateNotification() { return updateNotifier.hasUnreadUpdateNotification(); }
+function buildUpdateNotificationPopoverItem(opts) { return updateNotifier.buildUpdateNotificationPopoverItem(opts); }
 if (els.updatePill) {
   els.updatePill.addEventListener('click', () => openUpdateDialog());
+}
+if (els.brandVersionPill) {
+  els.brandVersionPill.addEventListener('click', () => {
+    if (state.updateInfo?.update_available) openUpdateDialog();
+  });
 }
 if (els.updateDialogCloseX) {
   els.updateDialogCloseX.addEventListener('click', () => els.updateDialog?.close());
@@ -13154,7 +12325,7 @@ if (els.updateDialogCloseX) {
 if (els.checkUpdatesNowBtn) {
   els.checkUpdatesNowBtn.addEventListener('click', () => {
     if (els.updateCheckStatus) els.updateCheckStatus.textContent = 'Checking signed update manifest…';
-    runUpdateCheck({ silent: false });
+    updateNotifier.runUpdateCheck({ silent: false });
   });
 }
 if (els.verifyPqBtn && els.pqProofBox) {
@@ -13189,7 +12360,6 @@ if (els.verifyPqBtn && els.pqProofBox) {
     }
   });
 }
-
 window.addEventListener('focus', () => {
   if (!isZeroModelSetupState() || state.setupPullInFlight || state.setupScanInFlight) return;
   const now = Date.now();
@@ -13197,7 +12367,6 @@ window.addEventListener('focus', () => {
   state.setupLastFocusScanAt = now;
   runInteractiveLocalScan({ includeDownloads: false, silentFocus: true }).catch(() => {});
 });
-
 function maybeShowBilingualLanguagePrompt() {
   if (!els.langDetectBanner || !state.settings) return;
   if (state.settings.ui_language_prompted || (state.settings.ui_language || 'en') !== 'en') {
@@ -13233,7 +12402,6 @@ function maybeShowBilingualLanguagePrompt() {
   }
   els.langDetectBanner.classList.remove('hidden');
 }
-
 async function resolveBilingualLanguagePrompt(acceptDetected) {
   const targetLang = acceptDetected && state.detectedBannerLang ? state.detectedBannerLang : 'en';
   if (els.langDetectBanner) els.langDetectBanner.classList.add('hidden');
@@ -13255,20 +12423,16 @@ async function resolveBilingualLanguagePrompt(acceptDetected) {
     setBanner(`Could not save language preference: ${err?.message || 'error'}`);
   }
 }
-
 if (els.langDetectAcceptBtn) {
   els.langDetectAcceptBtn.addEventListener('click', () => resolveBilingualLanguagePrompt(true));
 }
 if (els.langDetectDeclineBtn) {
   els.langDetectDeclineBtn.addEventListener('click', () => resolveBilingualLanguagePrompt(false));
 }
-
-// ---- RC17: External Browser Link Opener & On-Chain Shareable Receipt Cards ----
 function truncateChainId(str, head = 6, tail = 5) {
   const s = String(str || '').trim();
   return s.length <= head + tail + 2 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 }
-
 function collectToolJsonObjects(turnToolCalls = []) {
   const out = [];
   const pushObj = (o) => {
@@ -13299,7 +12463,6 @@ function collectToolJsonObjects(turnToolCalls = []) {
   }
   return out;
 }
-
 function buildTurnOnChainContextText(turn, turnToolCalls = []) {
   const parts = [turn?.user_text || '', turn?.assistant_text || ''];
   for (const tc of turnToolCalls || []) {
@@ -13308,7 +12471,6 @@ function buildTurnOnChainContextText(turn, turnToolCalls = []) {
   }
   return parts.join('\n');
 }
-
 function detectTurnSolanaCluster(turn, turnToolCalls = []) {
   const ctx = buildTurnOnChainContextText(turn, turnToolCalls);
   if (!(/\b(?:solana|devnet|mainnet(?:-beta)?|testnet|lamports|slot|solscan|helius)\b/i.test(ctx) || /\bSOL\b/.test(ctx))) {
@@ -13318,7 +12480,6 @@ function detectTurnSolanaCluster(turn, turnToolCalls = []) {
   if (/\btestnet\b/i.test(ctx)) return 'testnet';
   return 'mainnet';
 }
-
 function extractTurnTransactions(turn, turnToolCalls = []) {
   if (!turn || turn.status === 'streaming') return [];
   const ctxText = buildTurnOnChainContextText(turn, turnToolCalls);
@@ -13328,7 +12489,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
   const hasEvmContext = /\b(?:tx|hash|transaction|etherscan|basescan|arbiscan|sepolia|eth|ethereum|base|arbitrum)\b/i.test(ctxText);
   const defaultSolCluster = /\bdevnet\b/i.test(ctxText) ? 'devnet' : /\btestnet\b/i.test(ctxText) ? 'testnet' : 'mainnet';
   const byId = new Map();
-
   const formatAmount = (obj, isSol) => {
     for (const k of ['amount_sol', 'transfer_sol', 'sent_sol', 'paid_sol']) {
       if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== '') return `${obj[k]} SOL`;
@@ -13351,7 +12511,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
     }
     return null;
   };
-
   const formatFee = (obj, isSol) => {
     if (obj.fee_sol !== undefined && obj.fee_sol !== null) return `${obj.fee_sol} SOL`;
     if (obj.fee !== undefined && obj.fee !== null && String(obj.fee).trim() !== '') {
@@ -13361,7 +12520,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
     }
     return null;
   };
-
   const upsertCandidate = (rawId, kind, meta = {}) => {
     const clean = String(rawId || '').trim();
     if (!clean) return;
@@ -13377,7 +12535,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
       to: prev.to || meta.to || null,
     });
   };
-
   for (const obj of jsonObjs) {
     const rawClust = String(obj.cluster || obj.network || obj.chain || '').toLowerCase();
     const clust = rawClust.includes('devnet') ? 'devnet' : rawClust.includes('testnet') ? 'testnet' : rawClust ? rawClust : null;
@@ -13404,7 +12561,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
       }
     }
   }
-
   for (const m of asstText.matchAll(/https?:\/\/solscan\.io\/tx\/([1-9A-HJ-NP-Za-km-z]{86,88})(?:\?cluster=(devnet|testnet))?/gi)) {
     upsertCandidate(m[1], 'solana', { cluster: m[2] ? m[2].toLowerCase() : defaultSolCluster });
   }
@@ -13418,7 +12574,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
       upsertCandidate(m[1], 'evm', {});
     }
   }
-
   let proseAmt = null;
   for (const m of asstText.matchAll(/(?:sent|transfer(?:red)?|paid|payment\s+of|airdrop(?:ped)?)\s*\**`?(\d+(?:\.\d+)?)\s*(SOL|USDC|USDT|ETH)\b/gi)) {
     const pre = asstText.slice(Math.max(0, (m.index || 0) - 20), m.index || 0);
@@ -13435,7 +12590,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
   const utcTimestamp = Number.isNaN(parsedDate.getTime())
     ? rawTs
     : `${parsedDate.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
-
   const results = [];
   for (const cand of [...byId.values()].slice(0, 4)) {
     const shortId = truncateChainId(cand.id, 6, 5);
@@ -13492,7 +12646,6 @@ function extractTurnTransactions(turn, turnToolCalls = []) {
   return results;
 }
 if (typeof window !== 'undefined') window.__voolExtractTurnTransactions = extractTurnTransactions;
-
 function buildTxReceiptStrip(tx) {
   const strip = makeEl('div', { className: 'tx-receipt-strip' });
   strip.dataset.txId = tx.id;
@@ -13514,7 +12667,6 @@ function buildTxReceiptStrip(tx) {
   strip.append(badge, actions);
   return strip;
 }
-
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -13524,7 +12676,6 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-
 function drawTxReceiptCard(canvas, tx) {
   if (!canvas) return;
   const W = 560, H = 310;
@@ -13534,8 +12685,6 @@ function drawTxReceiptCard(canvas, tx) {
   if (!ctx) return;
   ctx.save();
   ctx.scale(2, 2);
-
-  // Dark obsidian card background
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#12100e');
   bg.addColorStop(1, '#1a1613');
@@ -13545,26 +12694,20 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#332c25';
   ctx.stroke();
-
-  // Top amber -> emerald verification accent bar
   const barGrad = ctx.createLinearGradient(20, 0, W - 20, 0);
   barGrad.addColorStop(0, '#f59e0b');
   barGrad.addColorStop(1, '#10b981');
   drawRoundedRect(ctx, 20, 14, W - 40, 3, 1.5);
   ctx.fillStyle = barGrad;
   ctx.fill();
-
-  // Header: VOOL · VERIFIED ON-CHAIN RECEIPT + PQ-TLS · 0 NPM DEPS badge
   ctx.beginPath();
   ctx.arc(28, 38, 4.5, 0, Math.PI * 2);
   ctx.fillStyle = '#10b981';
   ctx.fill();
-
   ctx.font = '700 11.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#e7e2d8';
   ctx.textBaseline = 'middle';
   ctx.fillText('VOOL · VERIFIED ON-CHAIN RECEIPT', 40, 38);
-
   const pqLabel = 'PQ-TLS · 0 NPM DEPS';
   ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   const pqW = ctx.measureText(pqLabel).width + 18;
@@ -13576,13 +12719,10 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.stroke();
   ctx.fillStyle = '#34d399';
   ctx.fillText(pqLabel, W - 22 - pqW + 9, 38);
-
-  // Hero Amount / Settlement & Network Pill
   const heroText = String(tx.amount || 'ON-CHAIN TX VERIFIED').slice(0, 28);
   ctx.font = '700 27px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(heroText, 22, 86);
-
   ctx.font = '700 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   const netW = ctx.measureText(tx.networkLabel).width + 22;
   drawRoundedRect(ctx, W - 22 - netW, 73, netW, 24, 12);
@@ -13592,16 +12732,12 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.stroke();
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(tx.networkLabel, W - 22 - netW + 11, 85);
-
-  // Divider
   ctx.beginPath();
   ctx.moveTo(22, 116);
   ctx.lineTo(W - 22, 116);
   ctx.strokeStyle = '#2b251f';
   ctx.lineWidth = 1;
   ctx.stroke();
-
-  // 2x2 Forensic Metadata Grid
   const routeVal =
     tx.from && tx.to
       ? `${truncateChainId(tx.from, 4, 4)} → ${truncateChainId(tx.to, 4, 4)}`
@@ -13614,7 +12750,6 @@ function drawTxReceiptCard(canvas, tx) {
   if (tx.slot) slotFeeParts.push(`Slot ${tx.slot}`);
   if (tx.fee) slotFeeParts.push(`Fee ${tx.fee}`);
   const slotFeeVal = slotFeeParts.length > 0 ? slotFeeParts.join(' · ') : 'Confirmed · Finalized';
-
   const drawKv = (x, y, label, val) => {
     ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     ctx.fillStyle = '#9c9284';
@@ -13623,38 +12758,30 @@ function drawTxReceiptCard(canvas, tx) {
     ctx.fillStyle = '#f3efe6';
     ctx.fillText(val, x, y + 19);
   };
-
   drawKv(22, 138, 'FROM → TO', routeVal);
   drawKv(304, 138, 'CONSENSUS / FEE', slotFeeVal);
   drawKv(22, 194, 'TRANSACTION ID', tx.shortIdWide);
   drawKv(304, 194, 'TIMESTAMP (UTC)', tx.utcTimestamp);
-
-  // Footer Bar
   drawRoundedRect(ctx, 18, 248, W - 36, 42, 9);
   ctx.fillStyle = '#0e0c0a';
   ctx.fill();
   ctx.strokeStyle = '#27221c';
   ctx.stroke();
-
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
-
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.9';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.0';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
   ctx.fillText(rightFoot, W - 30 - rfW, 269);
-
   ctx.restore();
 }
-
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.9';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.0';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }
-
 function openTxReceiptDialog(tx) {
   if (!els.txReceiptDialog || !els.txReceiptCanvas) return;
   state.activeTxReceipt = tx;
@@ -13666,7 +12793,6 @@ function openTxReceiptDialog(tx) {
     els.txReceiptDialog.showModal();
   }
 }
-
 if (els.txReceiptCloseX) {
   els.txReceiptCloseX.addEventListener('click', () => els.txReceiptDialog?.close());
 }
@@ -13715,26 +12841,25 @@ if (els.txCopyShareBtn) {
     copyTextSafe(buildTxShareSnippet(tx), els.txCopyShareBtn);
   });
 }
-
 document.addEventListener('click', (e) => {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const anchor = e.target?.closest?.('a[target="_blank"][href]');
-  if (!anchor || anchor.hasAttribute('download')) return;
+  if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.altKey) return;
   if (!Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__)) return;
-  const href = anchor.href || anchor.getAttribute('href') || '';
-  if (!/^https?:\/\//i.test(href)) return;
+  const anchor = e.target?.closest?.('a[href]');
+  if (!anchor || anchor.hasAttribute('download')) return;
+  const rawHref = anchor.href || anchor.getAttribute('href') || '';
+  let parsed;
+  try { parsed = new URL(rawHref, window.location.href); } catch { return; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+  if (parsed.origin === window.location.origin) return;
   e.preventDefault();
   api('/api/system/open-url', {
     method: 'POST',
-    body: JSON.stringify({ url: href, ...(window.__VOOL_OPEN_URL_DRY_RUN__ ? { dry_run: true } : {}) }),
+    body: JSON.stringify({ url: parsed.href, ...(window.__VOOL_OPEN_URL_DRY_RUN__ ? { dry_run: true } : {}) }),
   }).catch((err) => {
     setBanner(`Could not open external link: ${err?.message || 'error'}`);
   });
 });
-
-// ---- Boot ----
 async function boot() {
-  // RC10 Part 1.1: Strip one-time ?boot=<nonce> from URL bar immediately after HttpOnly cookie bootstrap
   try {
     const u = new URL(window.location.href);
     if (u.searchParams.has('boot')) {
@@ -13742,7 +12867,6 @@ async function boot() {
       window.history.replaceState({}, '', `${u.pathname}${u.search}${u.hash}`);
     }
   } catch {
-    // ignore
   }
   applyDesignUi();
   mountStaticIcons();
@@ -13756,9 +12880,13 @@ async function boot() {
     state.localePreferences = sData.locale_preferences || null;
     state.postQuantum = sData.post_quantum || null;
     state.secretsStatus = sData.secrets_status;
-    state.openRouterConfigured = Boolean(sData.secrets_status?.openrouter_api_key);
+    state.openRouterConfigured = Boolean(sData.openrouter_configured ?? sData.secrets_status?.openrouter_api_key);
+    state.voolCloudConfigured = Boolean(sData.vool_cloud_configured ?? sData.secrets_status?.vool_cloud_token);
     state.paths = sData.paths;
     state.provenance = sData.provenance;
+    if (state.provenance?.version) {
+      updateNotifier.hydrateFromCacheOnBoot(state.provenance.version);
+    }
     state.milestoneBEnabled = Boolean(sData.milestone_b_enabled);
     if (sData.lab_flags) state.labFlags = sData.lab_flags;
     state.cloudPricingReference = sData.cloud_pricing_reference || null;
@@ -13783,12 +12911,12 @@ async function boot() {
   if (state.openRouterConfigured) {
     refreshModels(false, 'openrouter').catch(() => {});
   }
-  maybeRunBackgroundUpdateCheck();
   loadExtensionsPanel().catch(() => {});
   const liveUrlParams = new URLSearchParams(window.location.search);
   const requestedChatId = liveUrlParams.get('chat') || loadSelectedChatId();
   ensureDemoQueueForF18('chat_f18_streaming_cancel_queue');
   await loadChats({ selectId: requestedChatId || null });
+  updateNotifier.scheduleBackgroundUpdateChecks();
   connectEventStream();
   refreshNotifications().catch(() => {});
   window.addEventListener('focus', () => syncDockAndBellBadge({ bounce: false }));
@@ -13812,6 +12940,7 @@ async function boot() {
   });
   els.notifClearAllBtn?.addEventListener('click', async () => {
     try {
+      updateNotifier.dismissUpdateNotification({ resync: false });
       const r = await api('/api/notifications/ack', { method: 'POST', body: JSON.stringify({ action: 'clear_all' }) });
       state.notifications = r.notifications || [];
       state.unreadNotificationsCount = Number(r.unread_count || 0);
@@ -13878,7 +13007,6 @@ async function boot() {
     }
     syncStatusbarOverflow();
   }
-
   window.addEventListener('pagehide', () => {
     saveCurrentDraft();
     saveCurrentScroll();
@@ -13895,113 +13023,753 @@ async function boot() {
       cleanU.searchParams.delete('onboarding');
       window.history.replaceState({}, '', `${cleanU.pathname}${cleanU.search}${cleanU.hash}`);
     } catch {
-      // ignore
     }
     openOnboardingDialog();
   }
 }
-
 function initPaneResizers() {
-  const rootStyle = document.documentElement.style;
-  const loadClamped = (key, min, max) => {
-    try {
-      const raw = Number(localStorage.getItem(key));
-      return Number.isFinite(raw) && raw >= min && raw <= max ? Math.round(raw) : null;
-    } catch {
-      return null;
+  mountPaneResizers({ els, savePref });
+}
+function renderVoolCloudFuelPill() {
+  const pill = els.voolCloudFuelPill, p = state.voolCloudPass, fs = getVoolSparkFactState();
+  $id('rail-spark-dot')?.classList.toggle('hidden', fs !== 'active');
+  if (!pill) return;
+  const titleEl = $id('vs-foot-title'), subEl = $id('vs-foot-sub'), badgeEl = $id('vs-foot-badge');
+  if (fs !== 'active') {
+    pill.classList.remove('is-ready');
+    const title = fs === 'paused_empty' ? 'VOOL Spark · 0 Credits' : fs === 'paused_daily' ? 'VOOL Spark · Paused' : fs === 'expired' ? 'VOOL Spark · Expired' : fs === 'error' ? 'VOOL Spark · Offline' : (p?.status === 'unfunded' ? 'Activate VOOL Spark' : 'Get VOOL Spark');
+    const sub = p?.status === 'unfunded' ? 'Signed in · Add credits (+10% USDC)' : (fs === 'paused_empty' || fs === 'expired') ? 'Top up credits to resume' : 'Cloud AI · Zero Keys';
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = sub;
+    if (badgeEl) badgeEl.textContent = (fs === 'paused_empty' || fs === 'expired' || p?.status === 'unfunded') ? 'Top Up' : 'Open';
+    pill.title = `${title} — ${sub}`;
+    if (els.railSparkBtn) els.railSparkBtn.title = pill.title;
+    return;
+  }
+  pill.classList.add('is-ready');
+  const rawPct = p.tier === 'pro' ? (p.no_time_throttles ? (p.overall_pct_remaining ?? p.daily_fast_pct_remaining ?? 100) : (p.daily_fast_pct_remaining ?? p.overall_pct_remaining ?? 100)) : (p.starter_pct_remaining ?? p.overall_pct_remaining ?? 100);
+  const pct = Math.round(Number(rawPct)), tierName = p.tier === 'pro' ? 'Pro' : p.tier === 'burst' ? 'Burst' : p.tier === 'custom' ? 'Custom' : 'Starter';
+  const remFmt = Number(p.units_remaining || 0).toLocaleString('en-US'), totFmt = Number(p.units_total || 0).toLocaleString('en-US');
+  if (titleEl) titleEl.textContent = `VOOL Spark · ${tierName}`;
+  if (subEl) subEl.textContent = `${remFmt} / ${totFmt} Units · Active`;
+  if (badgeEl) badgeEl.textContent = `${pct}%`;
+  pill.title = `VOOL Spark ${tierName} · ${remFmt}/${totFmt} Units (${pct}%) — Click for subscription, usage & top-up`;
+  if (els.railSparkBtn) els.railSparkBtn.title = pill.title;
+}
+function getActiveCloudChain() { return state.voolCloudChain === 'base' ? 'base' : 'solana'; }
+function setSparkStatusMsg(msg) {
+  if ($id('cp-checkout-status')) $id('cp-checkout-status').textContent = msg;
+  if ($id('cp-power-status')) $id('cp-power-status').textContent = msg;
+}
+function hydrateCloudPassIntentBox(it) {
+  const box = $id('cp-intent-box');
+  if (!it) { box?.classList.add('hidden'); return; }
+  const chain = String(it?.chain || getActiveCloudChain()).toLowerCase(), chainLbl = chain === 'base' ? 'Base' : 'Solana';
+  const armor = $id('cp-token-armor');
+  if (armor) {
+    armor.textContent = chain === 'base'
+      ? 'USDC only on Base — choose Base in your wallet (never send USDT, ETH, or Ethereum Mainnet).'
+      : 'USDC only on Solana — do not send USDT, SOL, or Ethereum.';
+  }
+  const { amt, label } = getSelectedSparkPriceAndLabel(it?.tier || state.voolCloudSelectedTier || 'pro');
+  const dispAmt = Number(it?.amount_usdc || amt).toFixed(2);
+  if ($id('cp-intent-amt')) $id('cp-intent-amt').textContent = `${label} · ${dispAmt} USDC on ${chainLbl}`;
+  if (!it?.deposit_address) {
+    if ($id('cp-listen-text')) $id('cp-listen-text').textContent = `Preparing your ${chainLbl} deposit address…`;
+    return;
+  }
+  box?.classList.remove('hidden');
+  const uri = chain === 'base'
+    ? `ethereum:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913@8453/transfer?address=${it.deposit_address}&uint256=${Math.round(Number(dispAmt) * 1e6)}`
+    : `solana:${it.deposit_address}?amount=${dispAmt}&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`;
+  if ($id('cp-listen-text')) $id('cp-listen-text').textContent = `Waiting for ${dispAmt} USDC — unlocks automatically`;
+  if ($id('cp-intent-addr')) $id('cp-intent-addr').textContent = it.deposit_address;
+  if ($id('cp-intent-uri')) $id('cp-intent-uri').textContent = uri;
+  renderCpQrSvg($id('cp-qr-svg'), uri);
+}
+function syncCloudPassLiveDialogStatus() {
+  const box = $id('cp-live-status-box'), p = state.voolCloudPass, fs = getVoolSparkFactState(), hideBars = fs === 'not_active' || fs === 'error' || fs === 'checking', isEmail = p?.auth_mode === 'email';
+  if (box) {
+    box.classList.toggle('hidden', !p || p.status === 'revoked');
+    if (p && p.status !== 'revoked') {
+      const tUp = String(p.tier || 'starter').toUpperCase();
+      $id('cp-live-tier-label').textContent = fs === 'active' ? `VOOL Spark ${tUp} · Active` : fs === 'paused_empty' ? `VOOL Spark ${tUp} · Paused (0 Credits)` : fs === 'paused_daily' ? `VOOL Spark ${tUp} · Paused (Usage Limit)` : fs === 'expired' ? `VOOL Spark ${tUp} · Expired` : 'Signed in · Not Active Yet (Choose a plan below)';
+      const expTxt = p.expires_at ? ` · Valid until ${p.expires_at.slice(0, 10)}` : (p.tier === 'burst' ? ' · Never expires' : '');
+      $id('cp-live-meta').textContent = hideBars ? 'Account ready' : `${Number(p.units_remaining || 0).toLocaleString('en-US')}/${Number(p.units_total || 0).toLocaleString('en-US')} Units${expTxt}`;
+      $id('cp-live-bars-wrap')?.classList.toggle('hidden', hideBars);
+      $id('cp-live-usage-strip')?.classList.toggle('hidden', hideBars);
+      if (!hideBars) {
+        const splitPro = p.tier === 'pro' && !p.no_time_throttles && p.daily_reset_at_utc !== null, pctA = Number(splitPro ? p.daily_fast_pct_remaining : (p.overall_pct_remaining ?? p.starter_pct_remaining ?? p.daily_fast_pct_remaining ?? 100));
+        $id('cp-live-label-a').textContent = splitPro ? 'Daily Fast Credits' : 'Credits Remaining';
+        $id('cp-live-pct-a').textContent = `${pctA}%`;
+        $id('cp-live-bar-a').value = Math.min(100, Math.max(0, pctA));
+        $id('cp-live-col-b')?.classList.toggle('hidden', !splitPro);
+        if (splitPro) { const pctB = Number(p.frontier_bank_pct_remaining ?? 100); $id('cp-live-pct-b').textContent = `${pctB}%`; $id('cp-live-bar-b').value = Math.min(100, Math.max(0, pctB)); }
+      }
+      if (isEmail) $id('cp-email-auth-box')?.classList.add('hidden');
     }
-  };
-  const savedExp = loadClamped('vool_goblin_explorer_w', 180, 520);
-  const savedInsp = loadClamped('vool_goblin_inspector_w', 240, 560);
-  const savedSess = loadClamped('vool_goblin_sessions_h', 72, 480);
-  if (savedExp) rootStyle.setProperty('--fb-explorer-w', `${savedExp}px`);
-  if (savedInsp) rootStyle.setProperty('--fb-inspector-w', `${savedInsp}px`);
-  if (savedSess) rootStyle.setProperty('--fb-sessions-max-h', `${savedSess}px`);
-
-  const bindSplitter = ({ el, axis, cssVar, storageKey, min, max, readCurrent, computeNext }) => {
-    if (!el) return;
-    const applyVal = (v) => {
-      const clamped = Math.max(min, Math.min(max, Math.round(v)));
-      rootStyle.setProperty(cssVar, `${clamped}px`);
-      savePref(storageKey, clamped);
-      return clamped;
-    };
-    el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      el.setPointerCapture(e.pointerId);
-      el.classList.add('is-dragging');
-      document.body.classList.add(axis === 'x' ? 'is-resizing-col' : 'is-resizing-row');
-      const startPos = axis === 'x' ? e.clientX : e.clientY;
-      const startSize = readCurrent();
-      const onMove = (ev) => {
-        const curPos = axis === 'x' ? ev.clientX : ev.clientY;
-        applyVal(computeNext(startSize, curPos - startPos));
-      };
-      const onUp = () => {
-        el.classList.remove('is-dragging');
-        document.body.classList.remove('is-resizing-col', 'is-resizing-row');
-        el.removeEventListener('pointermove', onMove);
-        el.removeEventListener('pointerup', onUp);
-        el.removeEventListener('pointercancel', onUp);
-      };
-      el.addEventListener('pointermove', onMove);
-      el.addEventListener('pointerup', onUp);
-      el.addEventListener('pointercancel', onUp);
-    });
-    el.addEventListener('dblclick', () => {
-      rootStyle.removeProperty(cssVar);
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {
-        // ignore
+  }
+  $id('cp-checkout-subnote')?.classList.toggle('hidden', Boolean(isEmail));
+  $id('cp-checkout-account-linked')?.classList.toggle('hidden', !isEmail);
+  const accBtn = $id('cp-account-toggle-btn');
+  if (accBtn) accBtn.textContent = isEmail ? 'Signed In ✓' : 'Sign In';
+  const wSum = $id('cp-wallet-summary');
+  if (wSum) {
+    const w = (state.voolCloudWallets || [])[0];
+    wSum.textContent = w ? `Blind Vault Wallet: ${w.chain.toUpperCase()} ${w.public_address || w.secret_key}` : 'No Blind Vault wallet created yet.';
+  }
+  if ($id('settings-spark-power')?.open && state.voolCloudIntent) hydrateCloudPassIntentBox(state.voolCloudIntent);
+  updateCustomSparkPreview();
+}
+async function refreshVoolCloudFuelStatus() {
+  const wasUsable = isVoolSparkUsable();
+  const data = await api('/api/vool-cloud/status');
+  state.voolCloudConfigured = Boolean(data.configured);
+  state.voolCloudError = data.error || null;
+  state.voolCloudPass = data.pass || null;
+  state.voolCloudWallets = Array.isArray(data.wallets) ? data.wallets : [];
+  if (!state.voolCloudIntentsByChain) state.voolCloudIntentsByChain = { solana: null, base: null };
+  if (data.pending_intents) {
+    if (data.pending_intents.solana) state.voolCloudIntentsByChain.solana = data.pending_intents.solana;
+    if (data.pending_intents.base) state.voolCloudIntentsByChain.base = data.pending_intents.base;
+  }
+  const activeIt = state.voolCloudIntentsByChain[getActiveCloudChain()] || data.pending_intent || null;
+  if (activeIt && !state.voolCloudIntent) state.voolCloudIntent = activeIt;
+  if (!cpAutoClaimTimer) {
+    const nowMs = Date.now();
+    for (const ch of ['solana', 'base']) {
+      const cand = state.voolCloudIntentsByChain?.[ch];
+      if (cand?.intent_id && cand?.claim_secret && (!cand.expires_at || Date.parse(cand.expires_at) > nowMs)) {
+        if (!state.voolCloudIntent) state.voolCloudIntent = cand;
+        startAutoClaimPoller();
+        break;
       }
-    });
-    el.addEventListener('keydown', (e) => {
-      const step = e.shiftKey ? 32 : 12;
-      if (axis === 'x' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        e.preventDefault();
-        const delta = e.key === 'ArrowRight' ? step : -step;
-        applyVal(computeNext(readCurrent(), delta));
-      } else if (axis === 'y' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault();
-        const delta = e.key === 'ArrowDown' ? step : -step;
-        applyVal(computeNext(readCurrent(), delta));
+    }
+  }
+  if (data.action_pin_configured !== undefined) state.actionPinConfigured = Boolean(data.action_pin_configured);
+  if (!wasUsable && isVoolSparkUsable()) {
+    setBanner('');
+    if (cpPairTimer || cpAutoClaimTimer || cpUnfundedTimer) $id('cloud-pass-dialog')?.close();
+  }
+  syncUnfundedPassWatcher();
+  renderVoolCloudFuelPill();
+  syncCloudPassLiveDialogStatus();
+  syncProviderSelectLabels();
+  updateProviderStatusPill();
+  syncCloudBannerVisibility();
+  if (activeProvider() === 'vool_cloud') syncVoolSparkStateBanner();
+  updateComposerState();
+  return data;
+}
+let cpPairTimer = null, cpActivePairVerifyTag = '', cpAutoClaimTimer = null, cpUnfundedTimer = null, cpOtpChallengeId = null, cpSyncTimer = null, cpIntentFlight = null, cpIntentFlightChain = '', cpCliArmedKey = '', cpOtpSubmitting = false, cpWebCheckoutLaunching = false;
+function syncUnfundedPassWatcher() {
+  const needWatch = Boolean(state.voolCloudConfigured && state.voolCloudPass && !isVoolSparkUsable());
+  if (!needWatch) {
+    if (cpUnfundedTimer) { clearInterval(cpUnfundedTimer); cpUnfundedTimer = null; }
+    return;
+  }
+  if (!cpUnfundedTimer) {
+    cpUnfundedTimer = setInterval(() => { refreshVoolCloudFuelStatus().catch(() => {}); }, 3500);
+  }
+}
+function stopCloudPassTimers() {
+  if (cpPairTimer) { clearInterval(cpPairTimer); cpPairTimer = null; }
+  if (cpAutoClaimTimer) { clearInterval(cpAutoClaimTimer); cpAutoClaimTimer = null; }
+}
+function startAutoClaimPoller() {
+  if (cpAutoClaimTimer) clearInterval(cpAutoClaimTimer);
+  cpAutoClaimTimer = setInterval(async () => {
+    const it = state.voolCloudIntent;
+    if (!it?.intent_id || !it?.claim_secret) { clearInterval(cpAutoClaimTimer); cpAutoClaimTimer = null; return; }
+    try {
+      const txHash = ($id('cp-tx-hash-input')?.value || '').trim() || undefined;
+      const r = await api('/api/vool-cloud/checkout/claim', { method: 'POST', body: JSON.stringify({ intent_id: it.intent_id, claim_secret: it.claim_secret, tx_hash: txHash }) });
+      if (r?.ok && r?.claimed) {
+        clearInterval(cpAutoClaimTimer); cpAutoClaimTimer = null; state.voolCloudIntent = null;
+        await activateClaimedVoolCloudPass(r);
+        setSparkStatusMsg(`✓ VOOL Spark ${String(r.tier || '').toUpperCase()} unlocked & saved securely on this device!`);
+        $id('cloud-pass-dialog')?.close();
+        popCloudPassOnChainReceipt({ txHash: r.tx_hash || txHash, chain: it.chain, amountUsdc: r.paid_usdc || it.amount_usdc, tier: r.tier, toAddr: it.deposit_address });
       }
-    });
-  };
-
-  bindSplitter({
-    el: els.resizerExplorer,
-    axis: 'x',
-    cssVar: '--fb-explorer-w',
-    storageKey: 'vool_goblin_explorer_w',
-    min: 180,
-    max: 520,
-    readCurrent: () => document.getElementById('explorer-pane')?.getBoundingClientRect().width || 244,
-    computeNext: (start, delta) => start + delta,
+    } catch {}
+  }, 3500);
+}
+async function refreshCloudPassUsageTable() {
+  if (!state.voolCloudConfigured) return;
+  const tbody = $id('cp-usage-tbody'), sumEl = $id('cp-usage-summary');
+  try {
+    const r = await api('/api/vool-cloud/usage');
+    if (!r?.ok) return;
+    const s = r.summary || {}, tp = s.tier_picks || {};
+    if ($id('cp-stat-turns')) $id('cp-stat-turns').textContent = Number(s.requests || 0).toLocaleString('en-US');
+    if ($id('cp-stat-units')) $id('cp-stat-units').textContent = Number(s.spark_units_used ?? 0).toLocaleString('en-US');
+    if ($id('cp-stat-mix')) $id('cp-stat-mix').textContent = `${tp.fast || 0} / ${tp.mid || 0} / ${tp.frontier || 0}`;
+    if ($id('cp-stat-cache')) $id('cp-stat-cache').textContent = `${s.kv_cache_hit_pct ?? 0}%`;
+    if (sumEl) sumEl.textContent = `30-Day Usage: ${s.requests || 0} turns · ${s.spark_units_used ?? 0} Units · Fast ${tp.fast || 0} / Mid ${tp.mid || 0} / Frontier ${tp.frontier || 0} · KV Cache ${s.kv_cache_hit_pct ?? 0}%`;
+    if (!tbody) return;
+    while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+    const days = Array.isArray(r.days) ? r.days : [];
+    for (const d of days.length ? days : [{ empty: true }]) {
+      const tr = document.createElement('tr');
+      if (d.empty) { const td = document.createElement('td'); td.colSpan = 5; td.textContent = 'No cloud turns recorded yet (0 chat prompts stored).'; tr.appendChild(td); }
+      else for (const v of [d.utc_day, String(d.requests || 0), `${d.tier_picks?.fast || 0}/${d.tier_picks?.mid || 0}/${d.tier_picks?.frontier || 0}`, String(d.spark_units_used ?? 0), `${d.kv_cache_hit_pct ?? 0}%`]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+      tbody.appendChild(tr);
+    }
+  } catch {}
+}
+const DEFAULT_CUSTOM_SPARK_CFG = { min_usdc: 5, max_usdc: 250, default_usdc: 25, units_per_usdc_standard: 100, units_per_usdc_wave1: 125, wave1_bonus_active: true, auto_pro_threshold_usdc: 15 };
+function getSelectedSparkPriceAndLabel(tier = state.voolCloudSelectedTier || 'pro') {
+  if (tier === 'starter') return { amt: 5, label: 'VOOL Spark Starter ($5)' };
+  if (tier === 'burst') return { amt: 10, label: 'VOOL Spark Burst ($10)' };
+  if (tier === 'custom') {
+    const amt = state.voolCloudCustomAmountUsdc || 25;
+    return { amt, label: `Custom Top-Up ($${amt})` };
+  }
+  return { amt: 15, label: 'VOOL Spark Pro ($15)' };
+}
+function syncCliWalletBoxVisibility() {
+  const box = $id('cp-cli-wallet-box'), sel = $id('cp-cli-wallet-select');
+  if (!box || !sel) return;
+  const { amt } = getSelectedSparkPriceAndLabel();
+  const funded = (state.voolCloudCliWallets || []).filter((w) => w.can_direct_pay && w.gas_ok && Number(w.usdc_balance || 0) >= amt);
+  box.classList.toggle('hidden', funded.length === 0);
+  while (sel.firstChild) sel.removeChild(sel.firstChild);
+  for (const w of funded) {
+    const opt = document.createElement('option'); opt.value = w.wallet_id;
+    opt.textContent = `${w.label} · ${w.public_address.slice(0, 5)}…${w.public_address.slice(-4)} (${w.usdc_balance} USDC)`;
+    sel.appendChild(opt);
+  }
+  cpCliArmedKey = '';
+}
+function syncCheckoutActionLabels() {
+  const { amt, label } = getSelectedSparkPriceAndLabel();
+  const fmtAmt = Number.isInteger(amt) ? String(amt) : Number(amt).toFixed(2).replace(/\.?0+$/, '');
+  if ($id('cp-pay-heading')) $id('cp-pay-heading').textContent = `Checkout · ${label}`;
+  if ($id('cp-pay-card-btn')) $id('cp-pay-card-btn').textContent = `Continue to Checkout ($${fmtAmt}) ↗`;
+  const cliBtn = $id('cp-pay-cli-btn');
+  if (cliBtn) cliBtn.textContent = `⌘ Pay ${fmtAmt} USDC via CLI Wallet`;
+  syncCliWalletBoxVisibility();
+}
+function updateCustomSparkPreview({ clampInput = false } = {}) {
+  const inp = $id('cp-custom-usdc-input'), prev = $id('cp-custom-units-preview'), btn = $id('cp-select-custom-btn');
+  if (!inp || !prev || !btn) return DEFAULT_CUSTOM_SPARK_CFG.default_usdc;
+  const cfg = { ...DEFAULT_CUSTOM_SPARK_CFG, ...(state.voolCloudCustomConfig || {}) };
+  const min = Number(cfg.min_usdc) || 5, max = Number(cfg.max_usdc) || 250, autoPro = Number(cfg.auto_pro_threshold_usdc) || 15;
+  const raw = String(inp.value ?? '').trim();
+  let num = raw === '' ? NaN : Math.round(Number(raw) * 100) / 100;
+  const fmt = (n) => Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('en-US');
+  const fmtAmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
+  const clamped = Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : (state.voolCloudCustomAmountUsdc || cfg.default_usdc || 25);
+  if (clampInput && (!Number.isFinite(num) || num < min || num > max)) { num = clamped; inp.value = fmtAmt(num); }
+  if (!Number.isFinite(num) || num < min || num > max) {
+    prev.classList.add('is-invalid');
+    prev.textContent = `Enter $${min} – $${max}.`;
+    btn.textContent = state.voolCloudSelectedTier === 'custom' ? `✓ Selected · $${fmtAmt(clamped)}` : `Select · $${fmtAmt(clamped)}`;
+    return null;
+  }
+  prev.classList.remove('is-invalid');
+  state.voolCloudCustomAmountUsdc = num;
+  const wave1 = cfg.wave1_bonus_active !== false, rate = wave1 ? (Number(cfg.units_per_usdc_wave1) || 125) : (Number(cfg.units_per_usdc_standard) || 100), bp = Number(state.voolCloudCryptoBonusPct ?? 10), sfx = (u) => bp > 0 ? ` · ${fmt(Math.round(u * (1 + bp / 100)))} w/ +${bp}% USDC` : '';
+  const amtTxt = fmtAmt(num), hasActivePass = Boolean(state.voolCloudConfigured && state.voolCloudPass && state.voolCloudPass.status === 'active');
+  if (hasActivePass) {
+    const bu = Math.floor(num * rate); prev.textContent = `$${amtTxt} → +${fmt(bu)} Never-Expiring VOOL Spark Burst Units${sfx(bu)}`;
+  } else if (num >= autoPro) {
+    const rem = Number((num - autoPro).toFixed(2)), units = (wave1 ? 1875 : 1500) + Math.floor(rem * rate);
+    prev.textContent = (rem > 0 ? `$${amtTxt} → ${fmt(units)} Units (VOOL Spark Pro + $${fmtAmt(rem)} extra reserve)` : `$${amtTxt} → ${fmt(units)} Units (VOOL Spark Pro)`) + sfx(units);
+  } else {
+    const rem = Number((num - 5).toFixed(2)), units = (wave1 ? 500 : 400) + Math.floor(rem * rate);
+    prev.textContent = (rem > 0 ? `$${amtTxt} → ${fmt(units)} Units (VOOL Spark Starter + $${fmtAmt(rem)} extra reserve)` : `$${amtTxt} → ${fmt(units)} Units (VOOL Spark Starter)`) + sfx(units);
+  }
+  btn.textContent = state.voolCloudSelectedTier === 'custom' ? `✓ Selected · $${amtTxt}` : `Select · $${amtTxt}`;
+  syncCheckoutActionLabels();
+  return num;
+}
+async function refreshVoolCloudEstimatorConfig() {
+  const r = await api('/api/vool-cloud/estimator-config');
+  state.voolCloudCardEnabled = Boolean(r?.card_checkout_enabled); state.voolCloudCryptoBonusPct = Number(r?.direct_crypto_bonus_pct ?? 10);
+  if (r?.custom_topup) {
+    state.voolCloudCustomConfig = r.custom_topup;
+    const inp = $id('cp-custom-usdc-input');
+    if (inp) { inp.min = String(r.custom_topup.min_usdc || 5); inp.max = String(r.custom_topup.max_usdc || 250); }
+    updateCustomSparkPreview();
+  }
+}
+function requirePowerSparkConsent() {
+  const chk = $id('cp-power-consent-check');
+  if (chk?.checked) return true;
+  chk?.focus();
+  setSparkStatusMsg('Tick the Terms, Refund Policy & immediate digital delivery consent box above first.');
+  return false;
+}
+function buildCloudPassCheckoutPayload(chain = getActiveCloudChain()) {
+  const tier = state.voolCloudSelectedTier || 'pro', consent_accepted = Boolean($id('cp-power-consent-check')?.checked), terms_version = '2026-12-29';
+  if (tier !== 'custom') return { tier, chain, consent_accepted, terms_version };
+  const validAmt = updateCustomSparkPreview({ clampInput: false });
+  if (validAmt === null) {
+    $id('cp-custom-usdc-input')?.focus();
+    throw new Error('Custom VOOL Spark amount must be between 5 and 250 USDC.');
+  }
+  return { tier: 'custom', amount_usdc: validAmt, chain, consent_accepted, terms_version };
+}
+async function ensureStickyCloudIntent({ forceSync = false } = {}) {
+  if (!requirePowerSparkConsent()) return null;
+  const chain = getActiveCloudChain();
+  if (!state.voolCloudIntentsByChain) state.voolCloudIntentsByChain = { solana: null, base: null };
+  let reqBody;
+  try { reqBody = buildCloudPassCheckoutPayload(chain); } catch (err) { if ($id('cp-checkout-status')) $id('cp-checkout-status').textContent = `✗ ${err.message}`; return null; }
+  const { amt } = getSelectedSparkPriceAndLabel(reqBody.tier);
+  const cached = state.voolCloudIntentsByChain[chain];
+  if (cached?.deposit_address) {
+    state.voolCloudIntent = { ...cached, tier: reqBody.tier, amount_usdc: Number(amt).toFixed(2) };
+    hydrateCloudPassIntentBox(state.voolCloudIntent);
+    if (!forceSync && cached.tier === reqBody.tier && Math.abs(Number(cached.amount_usdc) - amt) < 0.005) {
+      startAutoClaimPoller();
+      return state.voolCloudIntent;
+    }
+  } else {
+    hydrateCloudPassIntentBox(null);
+  }
+  if (cpIntentFlight && cpIntentFlightChain === chain) return cpIntentFlight;
+  cpIntentFlightChain = chain;
+  const flightPromise = (async () => {
+    try {
+      const r = await api('/api/vool-cloud/checkout/intent', { method: 'POST', body: JSON.stringify(reqBody) });
+      if (r?.deposit_address) {
+        state.voolCloudIntentsByChain[chain] = r;
+        if (getActiveCloudChain() === chain) {
+          state.voolCloudIntent = r; renderVoolCloudFuelPill(); hydrateCloudPassIntentBox(r); startAutoClaimPoller();
+        }
+      }
+      return r;
+    } catch (err) {
+      if ($id('cp-checkout-status')) $id('cp-checkout-status').textContent = `✗ ${err.message}`;
+      return null;
+    } finally {
+      if (cpIntentFlight === flightPromise) { cpIntentFlight = null; cpIntentFlightChain = ''; }
+      if (getActiveCloudChain() !== chain && !state.voolCloudIntentsByChain?.[getActiveCloudChain()]?.deposit_address) {
+        ensureStickyCloudIntent({ forceSync: false }).catch(() => {});
+      }
+    }
+  })();
+  cpIntentFlight = flightPromise;
+  return flightPromise;
+}
+function scheduleStickyIntentSync() {
+  if (!$id('settings-spark-power')?.open) return;
+  if (cpSyncTimer) clearTimeout(cpSyncTimer);
+  const chain = getActiveCloudChain(), cached = state.voolCloudIntentsByChain?.[chain];
+  if (cached?.deposit_address) hydrateCloudPassIntentBox({ ...cached, amount_usdc: getSelectedSparkPriceAndLabel().amt.toFixed(2) });
+  cpSyncTimer = setTimeout(() => { cpSyncTimer = null; ensureStickyCloudIntent({ forceSync: true }).catch(() => {}); }, 180);
+}
+function selectCloudPassChain(chain, { fetchIntent = true } = {}) {
+  const next = chain === 'base' ? 'base' : 'solana';
+  const changed = getActiveCloudChain() !== next;
+  state.voolCloudChain = next;
+  document.querySelectorAll('[data-cp-chain]').forEach((b) => {
+    const on = b.getAttribute('data-cp-chain') === next;
+    b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  bindSplitter({
-    el: els.resizerInspector,
-    axis: 'x',
-    cssVar: '--fb-inspector-w',
-    storageKey: 'vool_goblin_inspector_w',
-    min: 240,
-    max: 560,
-    readCurrent: () => document.getElementById('inspector-pane')?.getBoundingClientRect().width || 320,
-    computeNext: (start, delta) => start - delta,
+  if (!fetchIntent) return;
+  if (!changed && state.voolCloudIntentsByChain?.[next]?.deposit_address) { hydrateCloudPassIntentBox(state.voolCloudIntentsByChain[next]); return; }
+  state.voolCloudIntent = state.voolCloudIntentsByChain?.[next] || null;
+  ensureStickyCloudIntent({ forceSync: false }).catch(() => {});
+}
+function selectCloudPassTier(tier, { syncIntent = false } = {}) {
+  const prevTier = state.voolCloudSelectedTier;
+  state.voolCloudSelectedTier = tier;
+  const labels = { starter: ['Select · $5', '✓ Selected · $5'], pro: ['Select · $15', '✓ Selected · $15'], burst: ['Select · $10', '✓ Selected · $10'] };
+  const btnMap = { starter: 'cp-select-starter', pro: 'cp-select-pro', burst: 'cp-select-burst', custom: 'cp-select-custom-btn' };
+  for (const t of ['starter', 'pro', 'burst', 'custom']) {
+    const sel = t === tier;
+    $id(`cp-card-${t}`)?.classList.toggle('is-selected', sel);
+    const b = $id(btnMap[t]);
+    if (b) {
+      b.classList.toggle('btn-primary-sm', sel); b.classList.toggle('btn-sm', !sel); b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+      if (labels[t]) b.textContent = labels[t][sel ? 1 : 0];
+    }
+  }
+  document.querySelectorAll('[data-cp-power-tier]').forEach((b) => {
+    const on = b.getAttribute('data-cp-power-tier') === tier;
+    b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  bindSplitter({
-    el: els.resizerSessions,
-    axis: 'y',
-    cssVar: '--fb-sessions-max-h',
-    storageKey: 'vool_goblin_sessions_h',
-    min: 72,
-    max: 480,
-    readCurrent: () => els.chatList?.getBoundingClientRect().height || 180,
-    computeNext: (start, delta) => start + delta,
+  $id('cp-power-custom-row')?.classList.toggle('hidden', tier !== 'custom');
+  updateCustomSparkPreview();
+  if ($id('cp-power-custom-usdc') && $id('cp-custom-usdc-input') && document.activeElement !== $id('cp-power-custom-usdc')) {
+    $id('cp-power-custom-usdc').value = $id('cp-custom-usdc-input').value;
+  }
+  syncCheckoutActionLabels();
+  if (syncIntent && (prevTier !== tier || tier === 'custom')) scheduleStickyIntentSync();
+}
+async function refreshDesktopCliWallets() {
+  try {
+    const r = await api('/api/vool-cloud/cli-wallets');
+    state.voolCloudCliWallets = Array.isArray(r?.wallets) ? r.wallets : [];
+  } catch { state.voolCloudCliWallets = []; }
+  syncCliWalletBoxVisibility();
+}
+function resetDesktopPendingCryptoIntents() {
+  state.voolCloudIntentsByChain = { solana: null, base: null };
+  state.voolCloudIntent = null;
+  if ($id('settings-spark-power')?.open) ensureStickyCloudIntent({ forceSync: true }).catch(() => {});
+}
+async function activateClaimedVoolCloudPass(resData) {
+  state.voolCloudConfigured = true;
+  if (resData.secrets_status) state.secretsStatus = resData.secrets_status;
+  if (resData.pass) state.voolCloudPass = resData.pass;
+  resetDesktopPendingCryptoIntents();
+  updateSecretsStatusUi();
+  await refreshModels(true, 'vool_cloud').catch(() => {});
+  persistDefaultProviderAndModel('vool_cloud', 'vool/mind');
+  const curChat = state.activeChat;
+  const preserveChat =
+    Boolean(curChat) &&
+    ((Array.isArray(state.turns) && state.turns.length > 0) ||
+      curChat.routing_mode === 'vool_hybrid' ||
+      curChat.selected_model === 'vool/frontier');
+  if (state.activeChatId && !isChatRunning(state.activeChatId) && !preserveChat) {
+    await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, { method: 'PATCH', body: JSON.stringify({ provider: 'vool_cloud', selected_model: 'vool/mind' }) });
+    await syncActiveChat();
+  }
+  renderVoolCloudFuelPill(); syncCloudPassLiveDialogStatus();
+}
+function popCloudPassOnChainReceipt({ txHash, chain, amountUsdc, tier, fromAddr, toAddr }) {
+  const isBase = String(chain || '').toLowerCase() === 'base', cleanHash = String(txHash || 'verified_on_chain');
+  openTxReceiptDialog({
+    amount: `${amountUsdc} USDC · VOOL SPARK ${String(tier || 'pro').toUpperCase()}`, networkLabel: isBase ? 'BASE L2 · USDC' : 'SOLANA · USDC',
+    from: fromAddr || null, to: toAddr || null, shortId: truncateChainId(cleanHash, 8, 6), shortIdWide: truncateChainId(cleanHash, 12, 10),
+    utcTimestamp: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+    footerDomain: isBase ? 'basescan.org · cloud.vool.dev' : 'solscan.io · cloud.vool.dev',
+    explorerUrl: isBase ? `https://basescan.org/tx/${cleanHash}` : `https://solscan.io/tx/${cleanHash}`,
   });
 }
-
+function openCloudPassDialog() {
+  const dlg = $id('cloud-pass-dialog'); if (!dlg) return;
+  if (!state.voolCloudChain) state.voolCloudChain = 'solana';
+  if ($id('cp-checkout-status')) $id('cp-checkout-status').textContent = '';
+  if (cpPairTimer) {
+    $id('cp-web-pair-live')?.classList.remove('hidden');
+    if (cpActivePairVerifyTag && $id('cp-pair-tag-badge')) {
+      $id('cp-pair-tag-badge').textContent = `Code: ${cpActivePairVerifyTag}`;
+      $id('cp-pair-tag-badge').classList.remove('hidden');
+    }
+  } else {
+    $id('cp-web-pair-live')?.classList.add('hidden');
+    $id('cp-pair-tag-badge')?.classList.add('hidden');
+  }
+  updateCustomSparkPreview();
+  selectCloudPassTier(state.voolCloudSelectedTier || 'pro', { syncIntent: false });
+  refreshVoolCloudEstimatorConfig().catch(() => {});
+  refreshVoolCloudFuelStatus().then(() => { if (state.voolCloudConfigured) refreshCloudPassUsageTable().catch(() => {}); }).catch(() => {});
+  if (!dlg.open) dlg.showModal();
+}
+async function launchWebSparkCheckout() {
+  if (cpWebCheckoutLaunching) return;
+  const badge = $id('cp-pair-tag-badge'), liveBox = $id('cp-web-pair-live'), liveMsg = $id('cp-web-pair-msg'), payBtn = $id('cp-pay-card-btn'), dlg = $id('cloud-pass-dialog');
+  let reqPayload;
+  try { reqPayload = buildCloudPassCheckoutPayload('solana'); } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); return; }
+  cpWebCheckoutLaunching = true;
+  if (payBtn) payBtn.disabled = true;
+  if ($id('cp-checkout-status')) $id('cp-checkout-status').textContent = '';
+  liveBox?.classList.add('hidden'); badge?.classList.add('hidden');
+  if (payBtn) payBtn.textContent = 'Opening Checkout in Browser…';
+  try {
+    const r = await api('/api/vool-cloud/pair/start', {
+      method: 'POST',
+      body: JSON.stringify({ tier: reqPayload.tier, ...(reqPayload.amount_usdc ? { amount_usdc: reqPayload.amount_usdc } : {}) }),
+    });
+    if (payBtn) { payBtn.disabled = false; payBtn.textContent = 'Opened in Browser — Waiting for Activation ↗'; }
+    const startedAt = Date.now();
+    const elapsedSec0 = Math.floor((Date.now() - startedAt) / 1000);
+    cpActivePairVerifyTag = r?.verify_tag || '';
+    if (elapsedSec0 >= 0 && liveBox) {
+      liveBox.classList.remove('hidden');
+      if (liveMsg) liveMsg.textContent = 'Finish checkout in your browser — VOOL unlocks automatically.';
+      if (badge && cpActivePairVerifyTag) {
+        badge.textContent = `Code: ${cpActivePairVerifyTag}`;
+        badge.classList.remove('hidden');
+      }
+    }
+    let overwritePrompted = false;
+    if (cpPairTimer) clearInterval(cpPairTimer);
+    cpPairTimer = setInterval(async () => {
+      try {
+        let p = await api('/api/vool-cloud/pair/poll', { method: 'POST', body: '{}' });
+        if (p?.confirm_overwrite_required && !overwritePrompted) {
+          overwritePrompted = true;
+          const okOverwrite = window.confirm(`Replace the active funded VOOL Spark pass on this device (${p.existing_units_remaining || 0} Units remaining) with the newly paired browser account? (Your previous pass key is backed up locally.)`);
+          p = await api('/api/vool-cloud/pair/poll', { method: 'POST', body: JSON.stringify(okOverwrite ? { confirm_overwrite: true } : { cancel_overwrite: true }) });
+        }
+        const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+        if (p?.paired) {
+          clearInterval(cpPairTimer); cpPairTimer = null; cpActivePairVerifyTag = '';
+          badge?.classList.add('hidden'); liveBox?.classList.add('hidden'); syncCheckoutActionLabels();
+          await activateClaimedVoolCloudPass(p);
+          setSparkStatusMsg('✓ VOOL Spark activated & saved securely on this device!');
+          if (!dlg?.open) setBanner('✓ VOOL Spark activated & saved securely on this device!', { tone: 'ok', autoClearMs: 6000 });
+          dlg?.close();
+        } else if (p?.active === false) {
+          clearInterval(cpPairTimer); cpPairTimer = null; cpActivePairVerifyTag = '';
+          badge?.classList.add('hidden'); liveBox?.classList.add('hidden'); syncCheckoutActionLabels();
+          setSparkStatusMsg('Browser checkout pairing session expired after 15 minutes — click Continue to Checkout to start a fresh session.');
+          if (!dlg?.open) {
+            setBanner('VOOL Spark browser checkout session expired — reopen VOOL Spark to start a fresh checkout.', {
+              tone: 'warn',
+              actionLabel: 'Open VOOL Spark',
+              onAction: () => openCloudPassDialog(),
+            });
+          }
+        } else if (elapsedSec >= 0 && liveBox) {
+          liveBox.classList.remove('hidden');
+          if (liveMsg) {
+            liveMsg.textContent =
+              elapsedSec >= 15
+                ? 'Still finishing in your browser — VOOL unlocks automatically.'
+                : 'Finish checkout in your browser — VOOL unlocks automatically.';
+          }
+          if (badge && cpActivePairVerifyTag) {
+            badge.textContent = `Code: ${cpActivePairVerifyTag}`;
+            badge.classList.remove('hidden');
+          }
+        }
+      } catch {}
+    }, 1500);
+  } catch (err) {
+    if (payBtn) payBtn.disabled = false;
+    syncCheckoutActionLabels();
+    setSparkStatusMsg(`✗ ${err.message}`);
+  } finally {
+    cpWebCheckoutLaunching = false;
+  }
+}
+function initVoolCloudPassUi() {
+  const dlg = $id('cloud-pass-dialog'); if (!dlg) return;
+  mountVoolSparkGiftUi({ api, onActivated: activateClaimedVoolCloudPass, setSparkStatusMsg });
+  window.addEventListener('focus', () => {
+    if (activeProvider() === 'vool_cloud' || state.voolCloudConfigured) refreshVoolCloudFuelStatus().catch(() => {});
+  });
+  els.voolCloudFuelPill?.addEventListener('click', () => openCloudPassDialog());
+  els.railSparkBtn?.addEventListener('click', () => openCloudPassDialog());
+  $id('cloud-pass-close-x')?.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => { dlg.returnValue = ''; });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  $id('settings-spark-power')?.addEventListener('toggle', (e) => {
+    if (e.target.open) {
+      selectCloudPassTier(state.voolCloudSelectedTier || 'pro', { syncIntent: false });
+      refreshDesktopCliWallets().catch(() => {});
+      if (state.voolCloudConfigured) refreshCloudPassUsageTable();
+      if ($id('cp-power-consent-check')?.checked) ensureStickyCloudIntent({ forceSync: false }).catch(() => {});
+    }
+  });
+  $id('cp-power-consent-check')?.addEventListener('change', (e) => {
+    if (e.target.checked && $id('settings-spark-power')?.open) {
+      ensureStickyCloudIntent({ forceSync: false }).catch(() => {});
+    }
+  });
+  $id('cp-usage-details')?.addEventListener('toggle', (e) => { if (e.target.open) refreshCloudPassUsageTable(); });
+  $id('cp-email-start-btn')?.addEventListener('click', async () => {
+    const email = ($id('cp-email-input')?.value || '').trim(), st = $id('cp-email-status');
+    if (!email.includes('@')) { st.textContent = 'Enter a valid email address.'; $id('cp-email-input')?.focus(); return; }
+    st.textContent = 'Sending 6-digit code…';
+    try {
+      const r = await api('/api/vool-cloud/auth/email/start', { method: 'POST', body: JSON.stringify({ email }) });
+      cpOtpChallengeId = r.challenge_id; $id('cp-otp-row')?.classList.remove('hidden'); $id('cp-otp-input')?.focus();
+      st.textContent = r.dev_otp_code ? `Test Code: ${r.dev_otp_code}` : '6-digit code sent to your email.';
+    } catch (err) { st.textContent = `✗ ${err.message}`; }
+  });
+  const submitDesktopOtp = async () => {
+    if (cpOtpSubmitting) return;
+    const code = ($id('cp-otp-input')?.value || '').replace(/[\s-]/g, '').trim(), st = $id('cp-email-status');
+    if (!cpOtpChallengeId || !/^[0-9]{6}$/.test(code)) { st.textContent = 'Enter the 6-digit code.'; return; }
+    cpOtpSubmitting = true;
+    st.textContent = 'Verifying…';
+    try {
+      const r = await api('/api/vool-cloud/auth/email/verify', { method: 'POST', body: JSON.stringify({ challenge_id: cpOtpChallengeId, otp_code: code }) });
+      $id('cp-otp-input').value = ''; $id('cp-otp-row')?.classList.add('hidden');
+      await activateClaimedVoolCloudPass(r);
+      st.textContent = '✓ Signed in to your VOOL Spark account!';
+    } catch (err) { st.textContent = `✗ ${err.message}`; }
+    finally { cpOtpSubmitting = false; }
+  };
+  $id('cp-otp-verify-btn')?.addEventListener('click', submitDesktopOtp);
+  $id('cp-otp-input')?.addEventListener('input', (e) => { if (/^[0-9]{6}$/.test(String(e.target.value || '').replace(/[\s-]/g, ''))) submitDesktopOtp(); });
+  $id('cp-email-change-btn')?.addEventListener('click', () => { cpOtpChallengeId = null; $id('cp-otp-row')?.classList.add('hidden'); $id('cp-email-input')?.focus(); });
+  $id('cp-pair-web-btn')?.addEventListener('click', launchWebSparkCheckout);
+  $id('cp-rotate-key-btn')?.addEventListener('click', async () => {
+    try {
+      const r = await api('/api/vool-cloud/rotate-key', { method: 'POST', body: '{}' });
+      if (r.pass) state.voolCloudPass = r.pass;
+      if (r.secrets_status) state.secretsStatus = r.secrets_status;
+      updateSecretsStatusUi(); renderVoolCloudFuelPill(); syncCloudPassLiveDialogStatus();
+      setSparkStatusMsg(`✓ Rotated VOOL Spark key & signed out ${r.revoked_credentials_count || 1} previous device/key(s).`);
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  });
+  const performVoolCloudSignout = async () => {
+    try {
+      const r = await api('/api/vool-cloud/signout', { method: 'POST', body: JSON.stringify({ keep_backup_ring: true }) });
+      state.voolCloudConfigured = false; state.voolCloudPass = null;
+      if ($id('cp-power-consent-check')) $id('cp-power-consent-check').checked = false;
+      resetDesktopPendingCryptoIntents();
+      if (r.secrets_status) state.secretsStatus = r.secrets_status;
+      updateSecretsStatusUi(); renderVoolCloudFuelPill(); syncCloudPassLiveDialogStatus();
+      setSparkStatusMsg('Signed out on this device (local backup ring preserved).');
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  };
+  const signoutConfirmDlg = $id('cp-signout-confirm-dialog');
+  $id('cp-signout-link-email-btn')?.addEventListener('click', () => {
+    signoutConfirmDlg?.close();
+    const authBox = $id('cp-email-auth-box');
+    if (authBox) {
+      authBox.classList.remove('hidden');
+      $id('cp-email-input')?.focus();
+    }
+  });
+  $id('cp-signout-cancel-btn')?.addEventListener('click', () => signoutConfirmDlg?.close());
+  $id('cp-signout-confirm-btn')?.addEventListener('click', async () => {
+    signoutConfirmDlg?.close();
+    await performVoolCloudSignout();
+  });
+  $id('cp-signout-btn')?.addEventListener('click', async () => {
+    const p = state.voolCloudPass;
+    const unitsRem = Number(p?.units_remaining || 0) + Number(p?.burst_units_remaining || 0);
+    const isLinkedEmail = p?.auth_mode === 'email' || Boolean(p?.email_linked || p?.email);
+    if (p && unitsRem > 0 && !isLinkedEmail && signoutConfirmDlg) {
+      const bodyEl = $id('cp-signout-confirm-body');
+      if (bodyEl) {
+        bodyEl.textContent = `This anonymous VOOL Spark pass still has ${Number(p.units_remaining || 0).toLocaleString('en-US')} Units remaining and is not linked to an email address yet. Link an email first so you can sign back in on any device (an emergency backup is also preserved on this device).`;
+      }
+      if (!signoutConfirmDlg.open) signoutConfirmDlg.showModal();
+      return;
+    }
+    await performVoolCloudSignout();
+  });
+  $id('cp-import-voolpass-btn')?.addEventListener('click', () => $id('cp-import-voolpass-file')?.click());
+  $id('cp-import-voolpass-file')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const raw = await f.text().catch(() => ''); let tok = raw.trim();
+    try { const j = JSON.parse(raw); if (typeof j?.pass_token === 'string') tok = j.pass_token.trim(); } catch {}
+    if ($id('cp-token-input')) { $id('cp-token-input').value = tok; $id('cp-save-token-btn')?.click(); }
+  });
+  $id('cp-account-toggle-btn')?.addEventListener('click', () => { const b = $id('cp-email-auth-box'); if (b) { b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) $id('cp-email-input')?.focus(); } });
+  document.querySelectorAll('[data-cp-chain]').forEach((b) => b.addEventListener('click', () => selectCloudPassChain(b.getAttribute('data-cp-chain') || 'solana')));
+  document.querySelectorAll('[data-cp-power-tier]').forEach((b) => b.addEventListener('click', () => {
+    const t = b.getAttribute('data-cp-power-tier') || 'pro';
+    if (t === 'custom') updateCustomSparkPreview({ clampInput: true });
+    selectCloudPassTier(t, { syncIntent: true });
+  }));
+  const syncPowerCustomInput = () => {
+    const pInp = $id('cp-power-custom-usdc'), mInp = $id('cp-custom-usdc-input');
+    if (pInp && mInp) mInp.value = pInp.value;
+    selectCloudPassTier('custom', { syncIntent: false });
+    if (updateCustomSparkPreview({ clampInput: false }) !== null) scheduleStickyIntentSync();
+  };
+  $id('cp-power-custom-usdc')?.addEventListener('input', syncPowerCustomInput);
+  $id('cp-power-custom-usdc')?.addEventListener('change', syncPowerCustomInput);
+  for (const t of ['starter', 'pro', 'burst', 'custom']) {
+    const card = $id(`cp-card-${t}`);
+    card?.addEventListener('click', (e) => {
+      if (t === 'custom' && e.target.closest('#cp-custom-usdc-input')) { selectCloudPassTier('custom', { syncIntent: true }); return; }
+      if (t === 'custom') updateCustomSparkPreview({ clampInput: true });
+      selectCloudPassTier(t, { syncIntent: true });
+    });
+    card?.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('input,button')) { e.preventDefault(); selectCloudPassTier(t, { syncIntent: true }); } });
+  }
+  $id('cp-custom-usdc-input')?.addEventListener('input', () => { selectCloudPassTier('custom', { syncIntent: false }); if (updateCustomSparkPreview({ clampInput: false }) !== null) scheduleStickyIntentSync(); });
+  $id('cp-custom-usdc-input')?.addEventListener('change', () => { if (updateCustomSparkPreview({ clampInput: false }) !== null) scheduleStickyIntentSync(); });
+  $id('cp-copy-cli-cmd-btn')?.addEventListener('click', async () => {
+    if (!requirePowerSparkConsent()) return;
+    const it = state.voolCloudIntent?.deposit_address ? state.voolCloudIntent : await ensureStickyCloudIntent({ forceSync: false });
+    if (!it?.deposit_address) { setSparkStatusMsg('Preparing deposit address — try again in a moment.'); return; }
+    $id('cp-intent-box')?.classList.remove('hidden');
+    const amt = getSelectedSparkPriceAndLabel().amt.toFixed(2);
+    const cmd = getActiveCloudChain() === 'base' ? `cast send 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 "transfer(address,uint256)" ${it.deposit_address} ${Math.round(Number(amt) * 1e6)} --rpc-url https://mainnet.base.org` : `spl-token transfer EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v ${amt} ${it.deposit_address} --fund-recipient --allow-unfunded-recipient --url https://api.mainnet-beta.solana.com`;
+    await navigator.clipboard?.writeText(cmd).catch(() => {});
+    setSparkStatusMsg('✓ Copied Mainnet CLI USDC transfer command.');
+  });
+  $id('cp-pay-cli-btn')?.addEventListener('click', async () => {
+    if (!requirePowerSparkConsent()) return;
+    const wid = $id('cp-cli-wallet-select')?.value || '';
+    const { amt } = getSelectedSparkPriceAndLabel(), armKey = `${wid}:${amt}`;
+    const pin = ($id('cp-pin-input')?.value || '').trim();
+    if (!state.actionPinConfigured && cpCliArmedKey !== armKey) {
+      cpCliArmedKey = armKey;
+      if ($id('cp-pay-cli-btn')) $id('cp-pay-cli-btn').textContent = `✓ Click Again to Send ${amt} USDC on Solana`;
+      return;
+    }
+    cpCliArmedKey = ''; syncCheckoutActionLabels();
+    let basePayload; try { basePayload = buildCloudPassCheckoutPayload('solana'); } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); return; }
+    setSparkStatusMsg(`Sending ${amt} USDC on Solana Mainnet via CLI wallet…`);
+    try {
+      const it = state.voolCloudIntentsByChain?.solana, reuse = it && it.tier === basePayload.tier && (basePayload.tier !== 'custom' || Math.abs(Number(it.amount_usdc) - Number(basePayload.amount_usdc)) < 0.005);
+      const r = await api('/api/vool-cloud/checkout/pay-cli-wallet', { method: 'POST', body: JSON.stringify({ ...basePayload, wallet_id: wid, confirm_pay: true, ...(pin ? { action_pin: pin } : {}), ...(reuse ? it : {}) }) });
+      if (r.ok && r.claimed) {
+        await activateClaimedVoolCloudPass(r); setSparkStatusMsg(`✓ Paid ${r.amount_usdc} USDC & unlocked VOOL Spark!`); dlg.close();
+        popCloudPassOnChainReceipt({ txHash: r.tx_hash, chain: 'solana', amountUsdc: r.amount_usdc, tier: r.tier, fromAddr: r.payer_address, toAddr: r.deposit_address });
+      } else {
+        state.voolCloudIntent = r; hydrateCloudPassIntentBox(r); startAutoClaimPoller();
+        if ($id('cp-tx-hash-input') && r.tx_hash) $id('cp-tx-hash-input').value = r.tx_hash;
+        setSparkStatusMsg(`Submitted tx ${String(r.tx_hash || '').slice(0, 14)}… — unlocking automatically…`);
+      }
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  });
+  $id('cp-gen-wallet-btn')?.addEventListener('click', async () => {
+    try {
+      const r = await api('/api/vool-cloud/wallet/ensure', { method: 'POST', body: '{}' });
+      state.voolCloudWallets = r.wallets || []; syncCloudPassLiveDialogStatus();
+      setSparkStatusMsg(`✓ Blind Vault Solana wallet ready: ${r.public_address}`);
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  });
+  $id('cp-pay-card-btn')?.addEventListener('click', launchWebSparkCheckout);
+  $id('cp-copy-addr-btn')?.addEventListener('click', async () => {
+    const btn = $id('cp-copy-addr-btn');
+    if (state.voolCloudIntent?.deposit_address && navigator.clipboard) {
+      await navigator.clipboard.writeText(state.voolCloudIntent.deposit_address);
+      const chainLbl = getActiveCloudChain() === 'base' ? 'Base' : 'Solana';
+      if (btn) { btn.textContent = `✓ Copied · Send USDC on ${chainLbl} only`; setTimeout(() => { btn.textContent = 'Copy Address'; }, 2200); }
+    }
+  });
+  $id('cp-claim-btn')?.addEventListener('click', async () => {
+    const it = state.voolCloudIntent || await ensureStickyCloudIntent({ forceSync: false });
+    if (!it?.intent_id) { setSparkStatusMsg('Preparing deposit address first…'); return; }
+    setSparkStatusMsg('Checking payment confirmation…');
+    try {
+      const txHash = ($id('cp-tx-hash-input')?.value || '').trim() || undefined;
+      const r = await api('/api/vool-cloud/checkout/claim', { method: 'POST', body: JSON.stringify({ intent_id: it.intent_id, claim_secret: it.claim_secret, tx_hash: txHash }) });
+      if (r.ok && r.claimed) {
+        await activateClaimedVoolCloudPass(r); setSparkStatusMsg(`✓ VOOL Spark ${String(r.tier || '').toUpperCase()} unlocked!`); dlg.close();
+        popCloudPassOnChainReceipt({ txHash: r.tx_hash || txHash, chain: it.chain, amountUsdc: r.paid_usdc || it.amount_usdc, tier: r.tier, toAddr: it.deposit_address });
+      } else { setSparkStatusMsg('Waiting for network confirmation…'); }
+    } catch (err) { setSparkStatusMsg(`Waiting: ${err.message}`); }
+  });
+  $id('cp-pay-keychain-btn')?.addEventListener('click', async () => {
+    if (!requirePowerSparkConsent()) return;
+    const chain = getActiveCloudChain();
+    let basePayload; try { basePayload = buildCloudPassCheckoutPayload(chain); } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); return; }
+    const pin = ($id('cp-pin-input')?.value || '').trim();
+    if (!/^[0-9]{4,6}$/.test(pin)) { setSparkStatusMsg('Enter your 4–6 digit Action PIN first.'); $id('cp-pin-input')?.focus(); return; }
+    setSparkStatusMsg('Sending USDC from Blind Vault Wallet…');
+    try {
+      const it = state.voolCloudIntent, reuseIntent = it && it.chain === chain && it.tier === basePayload.tier && (basePayload.tier !== 'custom' || Math.abs(Number(it.amount_usdc) - Number(basePayload.amount_usdc)) < 0.005);
+      const r = await api('/api/vool-cloud/checkout/pay-keychain', { method: 'POST', body: JSON.stringify({ ...basePayload, action_pin: pin, set_action_pin: !state.actionPinConfigured, ...(reuseIntent ? it : {}) }) });
+      $id('cp-pin-input').value = ''; state.actionPinConfigured = true;
+      if (r.ok && r.claimed) {
+        await activateClaimedVoolCloudPass(r); setSparkStatusMsg(`✓ Paid ${r.amount_usdc} USDC & unlocked VOOL Spark!`); dlg.close();
+        popCloudPassOnChainReceipt({ txHash: r.tx_hash, chain: r.chain, amountUsdc: r.amount_usdc, tier: r.tier, fromAddr: r.payer_address, toAddr: r.deposit_address });
+      } else { state.voolCloudIntent = r; setSparkStatusMsg(`Submitted tx ${r.tx_hash || ''} — waiting for confirmation.`); }
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  });
+  $id('cp-save-token-btn')?.addEventListener('click', async () => {
+    const tok = ($id('cp-token-input')?.value || '').trim();
+    if (!tok.startsWith('vool_cp_')) { setSparkStatusMsg('Paste a valid vool_cp_… VOOL Spark key.'); return; }
+    try {
+      const v = await api('/api/secrets/verify', { method: 'POST', body: JSON.stringify({ key: 'vool_cloud_token', value: tok }) });
+      if (!v.valid) { setSparkStatusMsg(v.status_label || 'Invalid VOOL Spark key.'); return; }
+      const saved = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: 'vool_cloud_token', value: tok }) });
+      $id('cp-token-input').value = ''; const statusData = await refreshVoolCloudFuelStatus();
+      await activateClaimedVoolCloudPass({ secrets_status: saved.secrets_status, pass: statusData.pass });
+      setSparkStatusMsg(`✓ ${v.status_label}`); dlg.close();
+    } catch (err) { setSparkStatusMsg(`✗ ${err.message}`); }
+  });
+}
 initPaneResizers();
+initVoolCloudPassUi();
 boot();

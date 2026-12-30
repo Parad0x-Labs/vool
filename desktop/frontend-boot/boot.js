@@ -34,7 +34,6 @@
       if (info?.ready && typeof info.url === 'string' && info.url.startsWith('http://127.0.0.1:')) {
         setStatus('Opening workspace…');
         setDetail(info.url);
-        window.location.replace(info.url);
         return;
       }
       if (info?.port) {

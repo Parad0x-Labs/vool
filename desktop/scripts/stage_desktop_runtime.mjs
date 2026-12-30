@@ -88,9 +88,9 @@ function listFilesRecursiveSorted(baseDir, relPrefix = '') {
 }
 
 function computeRuntimeFingerprint(dir) {
-  const rels = listFilesRecursiveSorted(dir).filter(
-    (r) => r === 'package.json' || r === 'LICENSE' || r.startsWith('src/') || r.startsWith('public/'),
-  );
+  const rels = listFilesRecursiveSorted(dir)
+    .filter((r) => r === 'package.json' || r === 'LICENSE' || r.startsWith('src/') || r.startsWith('public/'))
+    .sort();
   const hasher = crypto.createHash('sha256');
   for (const rel of rels) {
     const h = sha256Buffer(fs.readFileSync(path.join(dir, ...rel.split('/'))));
@@ -231,7 +231,19 @@ except ImportError:
   }
 }
 
-export function stageRuntimeFiles(targetDir = RESOURCES_RUNTIME_DIR) {
+export function stageRuntimeFiles(
+  targetDir = RESOURCES_RUNTIME_DIR,
+  {
+    requireClean = process.argv.includes('--require-clean') || process.env.VOOL_RELEASE_REQUIRE_CLEAN === '1',
+    desktopStageMeta = null,
+  } = {},
+) {
+  const repoProv = computeBuildProvenance(REPO_ROOT);
+  if (requireClean && repoProv.git_dirty) {
+    throw new Error(
+      `Refusing clean release stage on dirty working tree (${repoProv.dirty_file_count || 'multiple'} modified/untracked entries).`,
+    );
+  }
   fs.rmSync(targetDir, { recursive: true, force: true });
   fs.mkdirSync(targetDir, { recursive: true });
 
@@ -259,7 +271,27 @@ export function stageRuntimeFiles(targetDir = RESOURCES_RUNTIME_DIR) {
     }
   }
 
-  const repoProv = computeBuildProvenance(REPO_ROOT);
+  const binTargetDir = path.join(targetDir, 'bin');
+  fs.mkdirSync(binTargetDir, { recursive: true });
+  for (const binFile of ['vool', 'vool.mjs']) {
+    const srcBin = path.join(REPO_ROOT, 'bin', binFile);
+    if (!fs.existsSync(srcBin)) {
+      throw new Error(`Missing required CLI entrypoint in repository: bin/${binFile}`);
+    }
+    const lfText = fs.readFileSync(srcBin, 'utf8').replace(/\r\n/g, '\n');
+    const dstBin = path.join(binTargetDir, binFile);
+    fs.writeFileSync(dstBin, lfText, { encoding: 'utf8', mode: 0o755 });
+    if (process.platform !== 'win32') fs.chmodSync(dstBin, 0o755);
+  }
+  for (const winWrapper of ['vool.cmd', 'vool.ps1']) {
+    const srcWin = path.join(REPO_ROOT, 'packaging', 'windows', winWrapper);
+    if (!fs.existsSync(srcWin)) {
+      throw new Error(`Missing required Windows CLI launcher in repository: packaging/windows/${winWrapper}`);
+    }
+    const crlfWin = fs.readFileSync(srcWin, 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
+    fs.writeFileSync(path.join(binTargetDir, winWrapper), crlfWin, 'utf8');
+  }
+
   const runtimeSha = computeRuntimeFingerprint(targetDir);
   const prov = {
     app_name: APP_NAME,
@@ -270,15 +302,34 @@ export function stageRuntimeFiles(targetDir = RESOURCES_RUNTIME_DIR) {
     git_commit: repoProv.git_commit || null,
     git_tree: runGitSafe(['rev-parse', 'HEAD^{tree}']),
     git_tag: runGitSafe(['describe', '--tags', '--exact-match', 'HEAD']),
+    git_dirty: false,
+    dirty_file_count: 0,
+    build_host_git_dirty: Boolean(repoProv.git_dirty),
     source_manifest_sha256: repoProv.source_manifest_sha256 || runtimeSha,
     runtime_manifest_sha256: runtimeSha,
   };
   fs.writeFileSync(path.join(targetDir, 'BUILD-PROVENANCE.json'), `${JSON.stringify(prov, null, 2)}\n`, 'utf8');
 
+  let stageManifest = null;
+  if (desktopStageMeta && typeof desktopStageMeta === 'object') {
+    const baseCount = listFilesRecursiveSorted(targetDir).filter((r) => r !== 'MANIFEST.sha256').length;
+    // +2 accounts for DESKTOP-STAGE-MANIFEST.json itself and MANIFEST.sha256
+    stageManifest = {
+      ...desktopStageMeta,
+      runtime_manifest_sha256: runtimeSha,
+      runtime_file_count: baseCount + 2,
+    };
+    fs.writeFileSync(
+      path.join(targetDir, 'DESKTOP-STAGE-MANIFEST.json'),
+      `${JSON.stringify(stageManifest, null, 2)}\n`,
+      'utf8',
+    );
+  }
+
   const relFiles = listFilesRecursiveSorted(targetDir).filter((r) => r !== 'MANIFEST.sha256');
   const lines = relFiles.map((rel) => `${sha256Buffer(fs.readFileSync(path.join(targetDir, ...rel.split('/'))))}  ${rel}`);
   fs.writeFileSync(path.join(targetDir, 'MANIFEST.sha256'), `${lines.join('\n')}\n`, 'utf8');
-  return { fileCount: relFiles.length + 1, runtimeSha, provenance: prov };
+  return { fileCount: relFiles.length + 1, runtimeSha, provenance: prov, stageManifest };
 }
 
 export function inspectMacOsNodeDylibs(nodeBin) {
@@ -626,32 +677,26 @@ export function stageBundledNodeBinary({
   };
 }
 
-export function stageAllDesktopAssets() {
-  const targetTriple = detectTargetTriple();
+export function stageAllDesktopAssets({ targetTriple: explicitTriple = null } = {}) {
+  const targetTriple = explicitTriple || detectTargetTriple();
   generateDesktopIcons(ICONS_DIR);
-  const runtime = stageRuntimeFiles(RESOURCES_RUNTIME_DIR);
   const node = stageBundledNodeBinary({ targetTriple });
-  const manifest = {
+  const desktopStageMeta = {
     version: APP_VERSION,
     target_triple: targetTriple,
-    runtime_manifest_sha256: runtime.runtimeSha,
-    runtime_file_count: runtime.fileCount,
     bundled_node: {
       filename: path.basename(node.staged_path),
       node_version: node.node_version,
       openssl_version: node.openssl_version,
       pq_kex_verified: node.pq_kex_verified,
       size_bytes: node.size_bytes,
+      unsigned_source_sha256: node.sha256,
       sha256: node.sha256,
       non_os_dylibs: node.non_os_dylibs,
     },
   };
-  fs.writeFileSync(
-    path.join(TAURI_DIR, 'resources', 'runtime', 'DESKTOP-STAGE-MANIFEST.json'),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-    'utf8',
-  );
-  return manifest;
+  const runtime = stageRuntimeFiles(RESOURCES_RUNTIME_DIR, { desktopStageMeta });
+  return runtime.stageManifest;
 }
 
 const isMain =

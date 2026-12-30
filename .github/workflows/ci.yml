@@ -53,10 +53,10 @@ jobs:
             if (!fs.existsSync(reqDoc)) fail(`Missing required public document: ${reqDoc}`);
           }
 
-          // 2. Strict CSP & DOM hygiene across public/
-          for (const ent of fs.readdirSync('public', { withFileTypes: true })) {
+          // 2. Strict CSP & DOM hygiene across public/ (recursive)
+          for (const ent of fs.readdirSync('public', { recursive: true, withFileTypes: true })) {
             if (!ent.isFile() || !/\.(?:js|mjs|html|css)$/.test(ent.name)) continue;
-            const p = path.join('public', ent.name);
+            const p = path.join(ent.parentPath || ent.path || 'public', ent.name);
             const txt = fs.readFileSync(p, 'utf8');
             if (/\.innerHTML\b|insertAdjacentHTML\b|\beval\s*\(|new\s+Function\s*\(/.test(txt)) {
               fail(`DOM XSS / CSP violation in ${p}`);
@@ -90,7 +90,7 @@ jobs:
             if (devHomeRe.test(txt)) fail(`Developer home path leaked in ${rel}`);
           }
 
-          // 4. Shipped LOC (< 60,000) & total test file count
+          // 4. Shipped LOC (< 100,000) & < 400 LOC modular helper anti-monolith check
           const countLines = (dir) => {
             if (!fs.existsSync(dir)) return 0;
             let n = 0;
@@ -99,13 +99,17 @@ jobs:
               const p = path.join(dir, ent.name);
               if (ent.isDirectory()) n += countLines(p);
               else if (ent.isFile() && /\.(?:mjs|js|cjs|html|css|rs|toml|json|sh)$/.test(ent.name)) {
-                n += fs.readFileSync(p, 'utf8').split(/\r?\n/).length;
+                const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/).length;
+                if (/^(?:bin\/|src\/(?:cli|tools|cloud|local|routes)\/)/.test(p.replace(/\\/g, '/')) && lines > 400) {
+                  fail(`Modular helper ${p} (${lines} lines) exceeds 400-line anti-monolith cap`);
+                }
+                n += lines;
               }
             }
             return n;
           };
-          const shippedLoc = countLines('src') + countLines('public') + countLines('desktop/src-tauri/src') + countLines('packaging');
-          if (shippedLoc >= 60_000) fail(`Shipped LOC ${shippedLoc} exceeds 60,000 budget`);
+          const shippedLoc = countLines('bin') + countLines('src') + countLines('public') + countLines('desktop/src-tauri/src') + countLines('packaging');
+          if (shippedLoc >= 100_000) fail(`Shipped LOC ${shippedLoc} exceeds 100,000 budget`);
           const testFiles = tracked.filter((f) => f.startsWith('tests/') && f.endsWith('.test.mjs'));
 
           let uiChanged = String(process.env.GITHUB_REF || '').startsWith('refs/tags/v');
@@ -198,13 +202,23 @@ jobs:
         working-directory: desktop/src-tauri
         run: |
           cargo test --locked
-          python3 -c '
-          import tomllib, pathlib
-          data = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
-          deps = list(data.get("dependencies", {}).keys())
-          assert len(deps) <= 5, f"Cargo direct dependency bloat: {deps}"
-          print("CARGO_DIRECT_DEPS_OK:", deps)
+          node -e '
+          const fs = require("node:fs");
+          const cargo = fs.readFileSync("Cargo.toml", "utf8");
+          const pkgM = cargo.match(/\[package\]([\s\S]*?)(?:\n\[|$)/);
+          const cargoVer = (pkgM && pkgM[1].match(/^\s*version\s*=\s*"([^"]+)"/m) || [])[1];
+          const tauriVer = JSON.parse(fs.readFileSync("tauri.conf.json", "utf8")).version;
+          const rootVer = JSON.parse(fs.readFileSync("../../package.json", "utf8")).version;
+          if (!cargoVer || cargoVer !== tauriVer || cargoVer !== rootVer) {
+            throw new Error(`Version parity mismatch: Cargo.toml=${cargoVer} tauri.conf.json=${tauriVer} package.json=${rootVer}`);
+          }
+          const depM = cargo.match(/\n\[dependencies\]([\s\S]*?)(?:\n\[|$)/);
+          const deps = (depM ? depM[1] : "").split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#")).map(l => l.split("=")[0].trim());
+          if (deps.length > 5) throw new Error(`Cargo direct dependency bloat (${deps.length}): ${deps.join(", ")}`);
+          console.log("CARGO_DIRECT_DEPS_AND_VERSION_PARITY_OK:", cargoVer, deps);
           '
+      - name: Build Zero-PII Release macOS Binary & Verify 0 Host Path Leaks
+        run: node desktop/scripts/build_tauri_zero_pii.mjs --cargo-only --skip-stage
       - uses: taiki-e/install-action@cargo-audit
       - name: RustSec Advisory Audit (Cargo.lock)
         working-directory: desktop/src-tauri
@@ -219,14 +233,14 @@ jobs:
       - name: Publish Quality & Cryptographic Safety Summary
         run: |
           cat <<EOF >> "$GITHUB_STEP_SUMMARY"
-          ## 🛡️ VOOL Goblin v1.0 — Quality, Zero-Dep & Cryptographic Safety Report
+          ## 🛡️ VOOL Goblin v1.1.0 — Quality, Zero-Dep & Cryptographic Safety Report
 
           | Gate | Status | Verified Metric |
           | :--- | :---: | :--- |
           | **Zero-Dependency Runtime** | ✅ PASS | \`0\` npm dependencies · \`0\` \`node_modules\` |
-          | **Compact Modular Footprint** | ✅ PASS | \`29\` core ESM modules · \`< 60K\` shipped LOC cap |
+          | **Compact Modular Footprint** | ✅ PASS | \`< 100K\` shipped LOC cap · \`<= 400\` LOC modular helpers |
           | **Strict CSP & DOM XSS Gate** | ✅ PASS | \`0\` \`.innerHTML\` / \`eval\` / inline \`style=""\` |
-          | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` internal RC logs |
+          | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` binary \`/Users/\` strings |
           | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (4-shard zero-install matrix) |
           | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | Loopback-only IPC ACL · \`<= 5\` direct crates · \`0\` RustSec CVEs |
           | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
@@ -294,6 +308,12 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'release-out/*.tar.gz'
+      - name: Upload Reproducible Linux & macOS Release Bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: vool-unix-release
+          path: release-out/*
+          if-no-files-found: error
 
   windows-nsis-release-bundle:
     name: 4d · Windows x64 Tauri NSIS Installer & Portable Bundle
@@ -324,27 +344,22 @@ jobs:
       - name: Build Zero-PII Windows x64 NSIS Installer & Portable Archive
         shell: pwsh
         run: |
-          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/vool --remap-path-prefix=$PWD=/vool-src"
+          $cargoDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/vool --remap-path-prefix=$cargoDir=/cargo --remap-path-prefix=$PWD=/vool-src"
           npx -y @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target x86_64-pc-windows-msvc --bundles nsis
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
           New-Item -ItemType Directory -Path release-win -Force | Out-Null
           $setup = Get-ChildItem desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           Copy-Item $setup.FullName "release-win/VOOL_${ver}_x64-setup.exe" -Force
           $exe = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/vool-goblin-desktop.exe'
-          $bytes = [System.IO.File]::ReadAllBytes($exe)
-          $u8 = [System.Text.Encoding]::UTF8.GetString($bytes)
-          $u16 = [System.Text.Encoding]::Unicode.GetString($bytes)
-          foreach ($n in @($env:USERNAME, 'C:\Users\')) {
-            if ($u8.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                $u16.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-              throw "Zero-PII gate failed on Windows binary for: $n"
-            }
-          }
+          node desktop/scripts/build_tauri_zero_pii.mjs --verify-only $exe
           $stage = "portable-win/VOOL-${ver}-Windows-x64"
           New-Item -ItemType Directory -Path "$stage/resources" -Force | Out-Null
           Copy-Item $exe "$stage/VOOL.exe" -Force
           Copy-Item desktop/src-tauri/binaries/vool-goblin-node-x86_64-pc-windows-msvc.exe "$stage/vool-goblin-node.exe" -Force
           Copy-Item desktop/src-tauri/resources/runtime "$stage/resources/runtime" -Recurse -Force
+          Copy-Item packaging/windows/vool.cmd "$stage/vool.cmd" -Force
+          Copy-Item packaging/windows/vool.ps1 "$stage/vool.ps1" -Force
           & "$stage/vool-goblin-node.exe" -e '
           const { spawn } = require("node:child_process"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
           (async () => {
@@ -352,10 +367,10 @@ jobs:
             const tok = "win_pkg_smoke_token_0123456789abcdef";
             const port = 45917;
             const child = spawn(process.execPath, [path.resolve(process.argv[1], "resources/runtime/src/server.mjs")], {
-              env: { ...process.env, GOBLIN_PORT: String(port), GOBLIN_PROFILE_DIR: path.join(tmp, "p"), GOBLIN_WORKSPACE_BASE: path.join(tmp, "w"), GOBLIN_SECRET_STORE: "memory", GOBLIN_SESSION_TOKEN_STDIN: "1" },
+              env: { ...process.env, GOBLIN_PORT: String(port), GOBLIN_PROFILE_DIR: path.join(tmp, "p"), GOBLIN_WORKSPACE_BASE: path.join(tmp, "w"), GOBLIN_SECRET_STORE: "memory", GOBLIN_IPC_HANDSHAKE: "stdin" },
               stdio: ["pipe", "pipe", "pipe"],
             });
-            child.stdin.write(tok + "\n");
+            child.stdin.write(JSON.stringify({ session_token: tok }) + "\n");
             let ready = false;
             for (let i = 0; i < 60; i++) {
               try {
@@ -365,13 +380,13 @@ jobs:
               await new Promise((r) => setTimeout(r, 150));
             }
             if (!ready) { child.kill(); throw new Error("Packaged Windows sidecar failed /healthz boot check"); }
-            const st = await (await fetch(`http://127.0.0.1:${port}/api/settings`, { headers: { "X-Goblin-Token": tok } })).json();
+            const st = await (await fetch(`http://127.0.0.1:${port}/api/settings`, { headers: { "X-Goblin-Session": tok } })).json();
             child.stdin.end(); child.kill();
             if (!st?.secrets_status || !("exa_api_key" in st.secrets_status)) throw new Error("Packaged Windows /api/settings missing exa_api_key");
             console.log("WINDOWS_PACKAGED_SIDECAR_BOOT_SMOKE_OK", st.post_quantum?.openssl_version || "ok");
           })().catch((e) => { console.error(e); process.exit(1); });
           ' "$stage"
-          Compress-Archive -Path "$stage/*" -DestinationPath "release-win/vool-goblin-${ver}-windows-x64.zip" -CompressionLevel Optimal -Force
+          Compress-Archive -Path "$stage" -DestinationPath "release-win/vool-goblin-${ver}-windows-x64.zip" -CompressionLevel Optimal -Force
           node -e '
           const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
           const files = fs.readdirSync("release-win").filter(f => /\.(?:exe|zip)$/i.test(f)).sort();

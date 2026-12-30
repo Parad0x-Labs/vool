@@ -1,5 +1,14 @@
 import { normalizeReportedUsage, resolveEffectiveContext } from './budget.mjs';
 import { APP_VERSION } from './config.mjs';
+import { computeHardwareEnvelope } from './local/compute_envelope.mjs';
+import {
+  estimateRequiredCommitBytes,
+  evaluatePostTurnVramSpill,
+  extractGgufKvGeometry,
+  getLastRawWindowsFreeVirtualBytes,
+  normalizeOllamaModelTag,
+  probeWindowsFreeCommitBytesAsync,
+} from './local/kv_slot_budget.mjs';
 
 const OLLAMA_UA_HEADERS = Object.freeze({ 'User-Agent': `VOOL/${String(APP_VERSION || '0.40.0').split('-')[0]}` });
 
@@ -171,18 +180,16 @@ function extractContextLength(showData, tagEntry) {
   return candidates.length > 0 ? candidates[0] : null;
 }
 
-function normalizeOllamaModelTag(tag) {
-  const s = String(tag || '').trim().toLowerCase();
-  if (!s) return '';
-  return s.endsWith(':latest') ? s.slice(0, -7) : s;
-}
-
 export class OllamaClient {
-  constructor(baseUrl = 'http://127.0.0.1:11434') {
+  constructor(baseUrl = 'http://127.0.0.1:11434', { freeCommitProbe = null, goblinManagedOllama = false } = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.showCache = new Map();
     this.safeNumCtxByModel = new Map();
+    this.steppedDownModels = new Set();
+    this.knownModelSizes = new Map();
     this._knownInstalledNames = null;
+    this._goblinManagedOllama = Boolean(goblinManagedOllama);
+    this.freeCommitProbe = typeof freeCommitProbe === 'function' ? freeCommitProbe : null;
   }
 
   getSafeNumCtxCap(modelName) {
@@ -216,6 +223,121 @@ export class OllamaClient {
           expires_at: m.expires_at || null,
         }))
       : [];
+  }
+
+  async #ensureKnownModelSize(modelName, timeoutMs = 1500) {
+    const norm = normalizeOllamaModelTag(modelName);
+    if (!norm || this.knownModelSizes.has(norm)) return this.knownModelSizes.get(norm) || null;
+    try {
+      const res = await fetch(`${this.baseUrl}/api/tags`, {
+        headers: OLLAMA_UA_HEADERS,
+        signal: AbortSignal.timeout(Math.max(400, timeoutMs)),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        for (const m of Array.isArray(data?.models) ? data.models : []) {
+          const nm = String(m?.name || m?.model || '').trim();
+          if (nm && typeof m?.size === 'number' && m.size > 0) {
+            this.knownModelSizes.set(normalizeOllamaModelTag(nm), m.size);
+          }
+        }
+      }
+    } catch {}
+    if (!this.knownModelSizes.has(norm)) {
+      try {
+        const show = await this.showModel(modelName);
+        if (typeof show?.size === 'number' && show.size > 0) {
+          this.knownModelSizes.set(norm, show.size);
+        }
+      } catch {}
+    }
+    return this.knownModelSizes.get(norm) || null;
+  }
+
+  async warmModelSlot(modelName, { numCtx = 8192, keepAlive = '15m', timeoutMs = 8000 } = {}) {
+    if (!modelName) return { warmed: false };
+    try {
+      await this.unloadOtherLoadedModels(modelName).catch(() => ({ unloaded: [] }));
+      const normModel = normalizeOllamaModelTag(modelName);
+      const shouldCheckCommit = Boolean(
+        this.freeCommitProbe ||
+          (process.platform === 'win32' && (!process.env.NODE_TEST_CONTEXT || this._enableTestCommitProbe) && /:11434\b/.test(this.baseUrl)),
+      );
+      if (shouldCheckCommit && !this.knownModelSizes.has(normModel)) {
+        await this.#ensureKnownModelSize(modelName, 1500);
+      }
+      let effectiveNumCtx = Number(numCtx) || 8192;
+      const knownWeights = this.knownModelSizes.get(normModel) || 0;
+      const isSmall4bClass =
+        /(?:^|[:\-_/]|\b)(?:0\.5|1|1\.5|1\.7|2|3|4)b(?=$|[:\-_/.]|\b)/i.test(normModel) ||
+        (knownWeights > 0 && knownWeights < 4.3 * 1024 ** 3);
+      const reqCommitBytes = estimateRequiredCommitBytes(modelName, knownWeights || null, {
+        numCtx: effectiveNumCtx,
+        goblinManagedOllama: this._goblinManagedOllama,
+      });
+      if (shouldCheckCommit && (reqCommitBytes >= 3.8 * 1024 ** 3 || isSmall4bClass)) {
+        let alreadyWarm = false;
+        try {
+          const running = await this.listRunning(700);
+          alreadyWarm = running.some((r) => normalizeOllamaModelTag(r?.name) === normModel);
+        } catch {}
+        if (!alreadyWarm) {
+          const freeCommit = this.freeCommitProbe
+            ? await this.freeCommitProbe()
+            : await probeWindowsFreeCommitBytesAsync();
+          const effectiveReqBytes = isSmall4bClass ? Math.max(reqCommitBytes, 4.2 * 1024 ** 3) : reqCommitBytes;
+          if (typeof freeCommit === 'number' && freeCommit > 0 && freeCommit < effectiveReqBytes) {
+            if (isSmall4bClass && freeCommit > 1.5 * 1024 ** 3) {
+              effectiveNumCtx = Math.min(effectiveNumCtx, freeCommit < 3.4 * 1024 ** 3 ? 4096 : 8192);
+            } else if (reqCommitBytes >= 3.8 * 1024 ** 3 || (isSmall4bClass && freeCommit <= 1.5 * 1024 ** 3)) {
+              return {
+                warmed: false,
+                skipped_reason: 'insufficient_commit_headroom',
+                required_commit_bytes: reqCommitBytes,
+                free_commit_bytes: freeCommit,
+              };
+            }
+          }
+        }
+      }
+      const res = await fetch(`${this.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+        body: JSON.stringify({ model: modelName, messages: [], stream: false, keep_alive: keepAlive, options: { num_ctx: effectiveNumCtx } }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) await res.text().catch(() => '');
+      return { warmed: res.ok, num_ctx: effectiveNumCtx };
+    } catch {
+      return { warmed: false };
+    }
+  }
+
+  async evaluateSpillAfterTurn(modelName, { currentNumCtx = 8192, toolsEnabled = true, usableVramBytes = 0 } = {}) {
+    if (process.env.NODE_TEST_CONTEXT && !this._enableTestSpillProbe) {
+      return { spilled: false, stepdownTo: null };
+    }
+    const norm = normalizeOllamaModelTag(modelName);
+    if (!norm) return { spilled: false, stepdownTo: null };
+    const effUsable = usableVramBytes > 0 ? usableVramBytes : computeHardwareEnvelope().usableAcceleratorBytes;
+    let running = [];
+    try { running = await this.listRunning(900); } catch { return { spilled: false, stepdownTo: null }; }
+    const entry = running.find((r) => normalizeOllamaModelTag(r?.name) === norm);
+    if (!entry) return { spilled: false, stepdownTo: null };
+    const stepKey = `${norm}::${entry.digest || ''}::${Math.round(effUsable / (512 * 1024 * 1024))}`;
+    const res = evaluatePostTurnVramSpill({
+      runningEntry: entry,
+      modelWeightBytes: this.knownModelSizes.get(norm) || 0,
+      usableVramBytes: effUsable,
+      currentNumCtx,
+      toolsEnabled,
+      alreadySteppedDown: this.steppedDownModels.has(stepKey),
+    });
+    if (res.stepdownTo) {
+      this.steppedDownModels.add(stepKey);
+      this.safeNumCtxByModel.set(norm, res.stepdownTo);
+    }
+    return res;
   }
 
   async unloadOtherLoadedModels(activeModelName, timeoutMs = 2500) {
@@ -285,6 +407,12 @@ export class OllamaClient {
     this._knownInstalledNames = rawModels
       .map((m) => String(m?.name || m?.model || '').trim())
       .filter(Boolean);
+    for (const m of rawModels) {
+      const nm = String(m?.name || m?.model || '').trim();
+      if (nm && typeof m?.size === 'number' && m.size > 0) {
+        this.knownModelSizes.set(normalizeOllamaModelTag(nm), m.size);
+      }
+    }
 
     const enriched = await Promise.all(
       rawModels.map(async (m) => {
@@ -331,6 +459,8 @@ export class OllamaClient {
           supports_vision: supportsVision,
           is_embedding: isEmbedding,
           metadata_verified: show !== null,
+          kv_geometry: extractGgufKvGeometry(show),
+          goblin_managed_ollama: Boolean(this._goblinManagedOllama),
           runtime_safe_ctx_cap: this.getSafeNumCtxCap(name),
         };
         return {
@@ -383,7 +513,7 @@ export class OllamaClient {
     }
     const cleanOptions = {};
     for (const [k, v] of Object.entries(options || {})) {
-      if (v !== undefined && v !== null) cleanOptions[k] = v;
+      if (v !== undefined && v !== null && k !== 'clientResumed' && k !== 'hybridRescue' && k !== 'resumeLane') cleanOptions[k] = v;
     }
     const memoSafeCtx = this.getSafeNumCtxCap(model);
     if (memoSafeCtx && Number(cleanOptions.num_ctx) > memoSafeCtx) {
@@ -400,6 +530,50 @@ export class OllamaClient {
     }
 
     const startedAt = performance.now();
+    const normModel = normalizeOllamaModelTag(model);
+    const shouldCheckCommit = Boolean(
+      this.freeCommitProbe ||
+        (process.platform === 'win32' && !process.env.NODE_TEST_CONTEXT && /:11434\b/.test(this.baseUrl)),
+    );
+    if (shouldCheckCommit && !this.knownModelSizes.has(normModel)) {
+      await this.#ensureKnownModelSize(model, 1500);
+    }
+    const knownWeights = this.knownModelSizes.get(normModel) || 0;
+    const isSmall4bClass =
+      /(?:^|[:\-_/]|\b)(?:0\.5|1|1\.5|1\.7|2|3|4)b(?=$|[:\-_/.]|\b)/i.test(normModel) ||
+      (knownWeights > 0 && knownWeights < 4.3 * 1024 ** 3);
+    const curCtx = Number(cleanOptions.num_ctx) || 8192;
+    const reqCommitBytes = estimateRequiredCommitBytes(model, knownWeights || null, {
+      numCtx: curCtx,
+      goblinManagedOllama: this._goblinManagedOllama,
+    });
+    if (shouldCheckCommit && (reqCommitBytes >= 4.2 * 1024 ** 3 || isSmall4bClass)) {
+      let alreadyWarm = false;
+      try {
+        const running = await this.listRunning(700);
+        alreadyWarm = running.some((r) => normalizeOllamaModelTag(r?.name) === normModel);
+      } catch {}
+      if (!alreadyWarm) {
+        const freeCommit = this.freeCommitProbe ? await this.freeCommitProbe() : await probeWindowsFreeCommitBytesAsync();
+        const effectiveReqBytes = isSmall4bClass ? Math.max(reqCommitBytes, 4.2 * 1024 ** 3) : reqCommitBytes;
+        if (typeof freeCommit === 'number' && freeCommit > 0 && freeCommit < effectiveReqBytes) {
+          if (isSmall4bClass && freeCommit > 1.5 * 1024 ** 3) {
+            const stepFloorGib = !this.freeCommitProbe && process.platform === 'win32' ? 2.2 : 3.4;
+            cleanOptions.num_ctx = Math.min(curCtx, freeCommit < stepFloorGib * 1024 ** 3 ? 4096 : 8192);
+            body.options = cleanOptions;
+          } else if (reqCommitBytes >= 4.2 * 1024 ** 3 || (isSmall4bClass && freeCommit <= 1.5 * 1024 ** 3)) {
+            const reqGib = (reqCommitBytes / 1024 ** 3).toFixed(1);
+            const freeGib = (freeCommit / 1024 ** 3).toFixed(1);
+            const switchHint = isSmall4bClass ? 'Close' : 'Switch to qwen3.5:4b (100% GPU), close';
+            throw new Error(
+              `Prevented Windows out-of-memory desktop freeze: ${model} requires ~${reqGib} GB free Windows commit, ` +
+                `but only ${freeGib} GB is free while browsers/apps are open. ${switchHint} heavy browser tabs, ` +
+                `or set Windows Pagefile to System-Managed.`,
+            );
+          }
+        }
+      }
+    }
     let ttftMs = null, contentText = '', thinkingText = '', reportedModel = null, doneReason = null, finalChunk = null;
     let toolCalls = [];
     const scrubber = new StreamingThinkScrubber();
@@ -428,7 +602,12 @@ export class OllamaClient {
     if (!res.ok) {
       let detail = await readErrDetail(res);
       const initialCtx = Number(body.options?.num_ctx) || 0;
-      const isOomOrLoad500 = res.status >= 500 && initialCtx > 4096 && (!detail || /llama-server|projector|out of memory|\boom\b|alloc|cuda|vram|memory|ggml|terminated|startup failed/i.test(detail));
+      const isUnrecoverableCommitOrHostOom = /CUDA_Host|cpu_buffer_type_alloc_buffer|after projector CPU offload retry|0xc0000409|context_buffer/i.test(detail || '');
+      const isOomOrLoad500 =
+        !isUnrecoverableCommitOrHostOom &&
+        res.status >= 500 &&
+        initialCtx > 4096 &&
+        (!detail || /llama-server|projector|out of memory|\boom\b|alloc|cuda|vram|memory|ggml|terminated|startup failed/i.test(detail));
       if (isOomOrLoad500) {
         for (const nextCtx of [8192, 4096].filter((c) => c < initialCtx)) {
           if (signal?.aborted) break;
@@ -447,12 +626,15 @@ export class OllamaClient {
             }
             res = retryRes;
             detail = await readErrDetail(retryRes);
-            if (retryRes.status < 500) break;
+            if (retryRes.status < 500 || /CUDA_Host|cpu_buffer_type_alloc_buffer|after projector CPU offload retry|0xc0000409|context_buffer/i.test(detail || '')) break;
           } catch { break; }
         }
       }
       if (!res.ok) {
-        throw new Error(`Ollama /api/chat failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}`);
+        const hint = isUnrecoverableCommitOrHostOom
+          ? ` (System RAM / Windows commit exhausted loading model weights — ${isSmall4bClass ? 'close heavy tabs,' : 'switch to qwen3.5:4b, close heavy tabs,'} or set Windows Pagefile to System-Managed.)`
+          : '';
+        throw new Error(`Ollama /api/chat failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}${hint}`);
       }
     }
 
@@ -543,8 +725,30 @@ export class OllamaClient {
     }
 
     const flushed = scrubber.flush();
-    if (flushed.thinking) { thinkingText += flushed.thinking; if (onDelta) onDelta({ type: 'thinking', text: flushed.thinking }); }
-    if (flushed.visible) { contentText += flushed.visible; if (onDelta) onDelta({ type: 'content', text: flushed.visible }); }
+    if (flushed.thinking) { thinkingText += flushed.thinking; if (onDelta) onDelta({ type: 'thinking', text: thinking }); }
+    if (flushed.visible) { contentText += flushed.visible; if (onDelta) onDelta({ type: 'content', text: visible }); }
+    if (
+      !this.freeCommitProbe &&
+      !process.env.NODE_TEST_CONTEXT &&
+      process.platform === 'win32' &&
+      toolCalls.length === 0 &&
+      doneReason !== 'length' &&
+      /:11434\b/.test(this.baseUrl)
+    ) {
+      try {
+        await probeWindowsFreeCommitBytesAsync({ refresh: true });
+        const rawVirt = getLastRawWindowsFreeVirtualBytes();
+        if (typeof rawVirt === 'number' && rawVirt > 0 && rawVirt < 800 * 1024 ** 2) {
+          await fetch(`${this.baseUrl}/api/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+            body: JSON.stringify({ model, prompt: '', keep_alive: 0 }),
+            signal: AbortSignal.timeout(2500),
+          });
+          await new Promise((r) => setTimeout(r, 450));
+        }
+      } catch {}
+    }
 
     return {
       aborted: false, contentText, thinkingText, toolCalls, reportedModel,

@@ -1,56 +1,25 @@
-/**
- * GOBLIN-LAB-002 — Constant-Cost O(1) Tiered Personal Continuity & Indexed Local Retrieval
- * Feature flag: GOBLIN_LAB_CONTINUITY (DEFAULT OFF)
- *
- * Fundamental Architectural Requirement:
- *   "VOOL should become more useful the longer you use VOOL,
- *    not progressively slower and more expensive."
- *
- * How O(1) Scaling Is Guaranteed Even Across Hundreds of Stored Memories:
- *  - Tier 1 (Core Prefix Preferences): Hard cap K_CORE = 5 ultra-compact universal
- *    style/identity preferences (<= 400 chars total), pinned cleanly at chat start so
- *    Turn 1..N KV-cache prefix NEVER invalidates as facts or projects accumulate!
- *  - Tier 2 (SQLite Token-Indexed On-Demand Relevant Facts): All user_fact, project,
- *    hardware_note, and continuity entries live strictly in SQLite + `continuity_token_index`
- *    (0 prompt tokens when irrelevant!). On each turn, a <2ms deterministic SQLite token
- *    lookup retrieves AT MOST K_REL = 3 genuinely relevant permitted facts (<= 480 chars)
- *    ONLY when token overlap crosses threshold, appended to the active turn message.
- *  - Zero background LLMs, zero hidden extractors/rerankers/summarizers, zero surveillance,
- *    zero mascot gauges, zero autonomous cloud transfer, strict sensitivity/secret blocking,
- *    controllable clock expiry, minimal non-sensitive suppression tombstones, and
- *    verified cloud-egress filtering.
- */
-
 import crypto from 'node:crypto';
 import { newId } from '../db.mjs';
 import { isCloudProvider } from '../config.mjs';
 import { containsSensitiveCardOrKey } from '../memory.mjs';
-
 export const MAX_CORE_PREFS = 5;
 export const MAX_CORE_CHARS = 400;
 export const MAX_RETRIEVED_FACTS = 3;
 export const MAX_RETRIEVED_CHARS = 480;
-
 export const VALID_MEMORY_POLICIES = new Set(['off', 'explicit_only', 'opt_in_learning']);
 export const VALID_FOLLOWUP_POLICIES = new Set(['off', 'ask_first', 'opted_in_low_risk']);
 export const VALID_CLOUD_MEMORY_POLICIES = new Set(['exclude_all', 'ordinary_only']);
 export const VALID_CATEGORIES = new Set(['core_preference', 'preference', 'user_fact', 'project', 'hardware_note', 'continuity_plan']);
 export const VALID_FOLLOWUP_STATUSES = new Set(['pending', 'surfaced', 'completed', 'cancelled', 'suppressed', 'expired']);
-
 const CORE_PREF_KEY_RE = /^(?:answer_style|response_style|response_feedback_style|tone|format|user_name|owner_name|assistant_name|language|preferred_language|summary_format|concise|verbosity|timezone)$/i;
-
 const SENSITIVE_RE =
   /\b(?:doctor|medical|clinic|hospital|diagnos(?:is|ed)|therap(?:y|ist)|psychiatr|medication|prescription|illness|disease|symptom|surgery|health\s+appointment|oncolog|cardiolog|pregnant|pregnancy|intimate|affair|divorce|salary|income|debt|bank\s+account|credit\s+card|ssn|social\s+security|passport|tax\s+return|password|passphrase|secret\s+key|api\s+key|private\s+key)\b/i;
-
 const SECRET_HARD_BLOCK_RE =
   /\b(?:sk-(?:or-v1-)?[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16}|-----BEGIN\s+[A-Z ]*PRIVATE KEY-----|password\s*[:=]\s*\S{4,}|api[_-]?key\s*[:=]\s*\S{6,})\b/i;
-
 const URGENT_OR_TECHNICAL_TASK_RE =
   /\b(?:urgent|emergency|crash(?:ed|ing)?|outage|stack\s*trace|traceback|segfault|syntax\s*error|compile|build\s+failed|fix\s+(?:this|the)\s+(?:bug|error|test)|fs_read|fs_write|fs_edit|shell_run|run\s+tests|debug\s+this|refactor|deploy|sql\s+injection|http\s*500)\b/i;
-
 const HARDWARE_QUERY_RE =
   /\b(?:(?:what|which|how\s+much)\s+(?:\w+\s+){0,2}(?:machine|mac|cpu|chip|ram|memory|hardware|disk|storage|os)|current\s+(?:machine|hardware|mac|ram|cpu|disk)|my\s+(?:current\s+)?(?:computer|laptop|mac|machine)\b[^.?!]{0,60}\b(?:ram|memory|cpu|chip|disk|spec|specs|have))\b/i;
-
 const RETRIEVAL_STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'what', 'when', 'where',
   'which', 'about', 'into', 'your', 'just', 'like', 'some', 'more', 'very', 'also', 'please',
@@ -60,7 +29,6 @@ const RETRIEVAL_STOP_WORDS = new Set([
   'http', 'status', 'code', 'compare', 'between', 'difference', 'today', 'hello', 'morning',
   'good', 'thanks', 'thank', 'help', 'know', 'remember', 'saved', 'preference', 'preferences',
 ]);
-
 export function normalizeTopicSlug(text) {
   return String(text || '')
     .toLowerCase()
@@ -68,25 +36,21 @@ export function normalizeTopicSlug(text) {
     .replace(/^_+|_+$/g, '')
     .slice(0, 48);
 }
-
 export function hashTopic(slug) {
   return crypto.createHash('sha256').update(String(slug || '')).digest('hex').slice(0, 24);
 }
-
 export function extractIndexTokens(text) {
   const raw = String(text || '').toLowerCase().match(/[a-z0-9]{3,}/g) || [];
   const out = new Set();
   for (const tok of raw) {
     if (RETRIEVAL_STOP_WORDS.has(tok)) continue;
     out.add(tok);
-    // Light stem for simple plurals so "deployments" matches "deployment"
     if (tok.length >= 6 && tok.endsWith('s') && !tok.endsWith('ss')) {
       out.add(tok.slice(0, -1));
     }
   }
   return [...out];
 }
-
 export function classifySensitivity(text) {
   const s = String(text || '');
   if (SECRET_HARD_BLOCK_RE.test(s)) {
@@ -103,18 +67,15 @@ export function classifySensitivity(text) {
   }
   return { sensitivity: 'ordinary', reason: null };
 }
-
 export function isUrgentOrTechnicalTurn(userText) {
   const s = String(userText || '').trim();
   if (!s) return false;
   if (s.length > 500) return true;
   return URGENT_OR_TECHNICAL_TASK_RE.test(s);
 }
-
 export function isLiveHardwareQuery(userText) {
   return HARDWARE_QUERY_RE.test(String(userText || ''));
 }
-
 export function inferCategory(key, value, requestedCat = null) {
   if (requestedCat && VALID_CATEGORIES.has(requestedCat)) return requestedCat;
   const k = String(key || '').trim();
@@ -126,19 +87,16 @@ export function inferCategory(key, value, requestedCat = null) {
   if (/project|repo|service|pipeline|milestone|sprint|deadline|client/i.test(k)) return 'project';
   return 'preference';
 }
-
 const TOPIC_META_WORDS = new Set([
   'status', 'followup', 'follow', 'check', 'checkin', 'reminder', 'plan', 'note',
   'topic', 'about', 'update', 'task', 'item', 'the', 'my', 'our', 'for', 'with', 'and',
 ]);
-
 const BROAD_RECALL_META_WORDS = new Set([
   'user', 'assistant', 'communication', 'preference', 'preferences', 'pref', 'prefs',
   'agreement', 'agreements', 'rule', 'rules', 'memory', 'memories', 'profile',
   'saved', 'stored', 'active', 'remember', 'remembered', 'everything', 'all', 'list',
   'about', 'myself', 'yourself', 'what', 'know', 'settings', 'facts', 'notes', 'general',
 ]);
-
 export function extractTopicTokens(text) {
   const slug = normalizeTopicSlug(text);
   if (!slug) return [];
@@ -146,7 +104,6 @@ export function extractTopicTokens(text) {
     .split('_')
     .filter((t) => t.length >= 2 && !TOPIC_META_WORDS.has(t));
 }
-
 function topicTokenMatches(boundaryTok, candTok) {
   if (boundaryTok === candTok) return true;
   if (boundaryTok.length >= 4 && candTok.length >= 4) {
@@ -156,7 +113,6 @@ function topicTokenMatches(boundaryTok, candTok) {
   }
   return false;
 }
-
 export function ensureContinuityO1Schema(db) {
   const cols = db.db.prepare('PRAGMA table_info(personal_memory)').all();
   const colNames = new Set(cols.map((c) => c.name));
@@ -171,7 +127,6 @@ export function ensureContinuityO1Schema(db) {
   addCol('scope', `TEXT NOT NULL DEFAULT 'global'`);
   addCol('expires_at', 'TEXT');
   addCol('superseded_by', 'TEXT');
-
   db.db.exec(`
     CREATE TABLE IF NOT EXISTS continuity_token_index (
       owner_id TEXT NOT NULL,
@@ -211,14 +166,11 @@ export function ensureContinuityO1Schema(db) {
       UNIQUE(owner_id, topic_hash)
     );
   `);
-
-  // Forward-compatible column upgrade on existing DBs
   const fupCols = db.db.prepare('PRAGMA table_info(continuity_followups)').all();
   if (!fupCols.some((c) => c.name === 'trigger_mode')) {
     db.db.exec(`ALTER TABLE continuity_followups ADD COLUMN trigger_mode TEXT NOT NULL DEFAULT 'after_time'`);
   }
 }
-
 const REL_OFFSET_UNITS_MS = { s: 1000, sec: 1000, secs: 1000, second: 1000, seconds: 1000, m: 60_000, min: 60_000, mins: 60_000, minute: 60_000, minutes: 60_000, h: 3_600_000, hr: 3_600_000, hrs: 3_600_000, hour: 3_600_000, hours: 3_600_000, d: 86_400_000, day: 86_400_000, days: 86_400_000 };
 export function canonicalizeFollowupIso(raw, fallback = null, baseNowIso = null) {
   if (raw == null || raw === '') return fallback;
@@ -238,7 +190,6 @@ export function canonicalizeFollowupIso(raw, fallback = null, baseNowIso = null)
   const ms = Date.parse(s);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : fallback;
 }
-
 export class ContinuityO1Manager {
   constructor({ db, memoryStore, nowFn = null }) {
     this.db = db;
@@ -254,15 +205,12 @@ export class ContinuityO1Manager {
       }
     }
   }
-
   nowIso() {
     return this._nowFn();
   }
-
   setClockForTest(isoStringOrNull) {
     this._clockOverrideIso = isoStringOrNull ? String(isoStringOrNull) : null;
   }
-
   getPolicies(settings = null, { nowIso = null } = {}) {
     const s = settings || this.db.getSettings();
     const now = nowIso || this.nowIso();
@@ -287,7 +235,6 @@ export class ContinuityO1Manager {
       cloud_memory_consent_expired: consentExpired,
     };
   }
-
   #reindexMemoryKey(ownerId, memKey, value) {
     this.db.db.prepare('DELETE FROM continuity_token_index WHERE owner_id = ? AND mem_key = ?').run(ownerId, memKey);
     const tokens = extractIndexTokens(`${memKey.replace(/[_.-]+/g, ' ')} ${value}`);
@@ -298,11 +245,9 @@ export class ContinuityO1Manager {
       ins.run(ownerId, memKey, tok);
     }
   }
-
   #removeIndexForKey(ownerId, memKey) {
     this.db.db.prepare('DELETE FROM continuity_token_index WHERE owner_id = ? AND mem_key = ?').run(ownerId, memKey);
   }
-
   isTopicSuppressed(ownerId, topicText) {
     const slug = normalizeTopicSlug(topicText);
     if (!slug) return false;
@@ -320,12 +265,10 @@ export class ContinuityO1Manager {
       const effLbl = lblTokens.length > 0 ? lblTokens : String(r.topic_label || '').split('_').filter((t) => t.length >= 2);
       if (effLbl.length === 0) continue;
       if (effLbl.every((bt) => allCand.some((ct) => topicTokenMatches(bt, ct)))) return true;
-      // Also match when candidate is a specific subset >=2 meaningful tokens matching all boundary tokens
       if (allCand.length >= 2 && allCand.every((ct) => effLbl.some((bt) => topicTokenMatches(bt, ct)))) return true;
     }
     return false;
   }
-
   clearSuppressionByTopic({ ownerId, topicLabel }) {
     const candTokens = extractTopicTokens(topicLabel);
     const slug = normalizeTopicSlug(topicLabel);
@@ -346,13 +289,11 @@ export class ContinuityO1Manager {
     }
     return { ok: true, cleared_count: cleared };
   }
-
   suppressTopic({ ownerId, topicLabel }) {
     const cleanSlug = normalizeTopicSlug(topicLabel).slice(0, 32);
     if (!cleanSlug) throw new Error('Suppression topic label cannot be empty.');
     const tHash = hashTopic(cleanSlug);
     const ts = this.nowIso();
-
     const existing = this.db.db
       .prepare('SELECT id FROM continuity_suppressions WHERE owner_id = ? AND topic_hash = ?')
       .get(ownerId, tHash);
@@ -362,7 +303,6 @@ export class ContinuityO1Manager {
         .prepare('INSERT INTO continuity_suppressions (id, owner_id, topic_hash, topic_label, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(suppressionId, ownerId, tHash, cleanSlug, ts);
     }
-
     const activeFups = this.db.db
       .prepare(`SELECT id, subject, normalized_topic FROM continuity_followups WHERE owner_id = ? AND status IN ('pending', 'surfaced')`)
       .all(ownerId);
@@ -381,18 +321,15 @@ export class ContinuityO1Manager {
       note: 'Minimal non-sensitive boundary saved so this topic will not be asked about again. Clear anytime in Personal Memory.',
     };
   }
-
   clearSuppression({ ownerId, suppressionId }) {
     const info = this.db.db.prepare('DELETE FROM continuity_suppressions WHERE id = ? AND owner_id = ?').run(suppressionId, ownerId);
     return { cleared: info.changes > 0, id: suppressionId };
   }
-
   listSuppressions(ownerId) {
     return this.db.db
       .prepare('SELECT id, topic_label, created_at FROM continuity_suppressions WHERE owner_id = ? ORDER BY created_at DESC')
       .all(ownerId);
   }
-
   listActiveRich(ownerId, { nowIso = null } = {}) {
     const now = nowIso || this.nowIso();
     const rows = this.db.db
@@ -429,13 +366,6 @@ export class ContinuityO1Manager {
     }
     return active;
   }
-
-  /**
-   * TIER 1 (O(1) Static Prefix Core):
-   * Returns AT MOST MAX_CORE_PREFS (5) compact universal preferences (<= 400 chars total).
-   * Strictly bounded regardless of whether total stored memories N = 5, 50, or 500!
-   * Enforces cloud egress privacy wall (exclude_all / ordinary_only).
-   */
   getTier1CorePrefix({ ownerId, provider = 'ollama', settings = null, nowIso = null }) {
     const now = nowIso || this.nowIso();
     const policies = this.getPolicies(settings, { nowIso: now });
@@ -451,7 +381,6 @@ export class ContinuityO1Manager {
         policy_applied: policies.cloud_memory_consent_expired ? 'cloud:exclude_all(consent_expired)' : 'cloud:exclude_all',
       };
     }
-
     const rows = this.db.db
       .prepare(
         `SELECT mem_key AS key, mem_value AS value, category, sensitivity, confirmation_state, source_chat_id, expires_at, updated_at
@@ -462,7 +391,6 @@ export class ContinuityO1Manager {
          LIMIT 12`,
       )
       .all(ownerId);
-
     const core = [];
     let chars = 0;
     for (const r of rows) {
@@ -482,18 +410,10 @@ export class ContinuityO1Manager {
       policy_applied: isCloud ? `cloud:${policies.cloud_memory_policy}` : `local:${policies.memory_policy}`,
     };
   }
-
   countActive(ownerId) {
     const row = this.db.db.prepare(`SELECT COUNT(*) AS cnt FROM personal_memory WHERE owner_id = ? AND status = 'active'`).get(ownerId);
     return Number(row?.cnt || 0);
   }
-
-  /**
-   * TIER 2 (O(1)-Bounded Indexed Local Relevant Retrieval — <2ms, 0 LLM calls):
-   * Uses SQLite inverted index `continuity_token_index` to retrieve AT MOST MAX_RETRIEVED_FACTS (3)
-   * genuinely relevant permitted entries (<= 480 chars) ONLY when the active turn overlaps stored tokens.
-   * Returns [] (0 tokens!) for unrelated ordinary chat regardless of whether N = 5 or N = 500!
-   */
   retrieveRelevantForTurn({ ownerId, userText = '', provider = 'ollama', settings = null, alreadyInPrefixKeys = new Set(), nowIso = null }) {
     const t0 = performance.now();
     const now = nowIso || this.nowIso();
@@ -505,7 +425,6 @@ export class ContinuityO1Manager {
     if (isCloud && policies.cloud_memory_policy === 'exclude_all') {
       return { entries: [], lookup_ms: 0, candidates_scanned: 0, hardware_note_suppressed_for_live_check: false };
     }
-
     const isHwQ = isLiveHardwareQuery(userText);
     const hasHwNote = Boolean(
       isHwQ &&
@@ -513,7 +432,6 @@ export class ContinuityO1Manager {
           .prepare(`SELECT 1 FROM personal_memory WHERE owner_id = ? AND status = 'active' AND category = 'hardware_note' LIMIT 1`)
           .get(ownerId),
     );
-
     const queryTokens = extractIndexTokens(userText).slice(0, 24);
     if (queryTokens.length === 0) {
       return {
@@ -523,8 +441,6 @@ export class ContinuityO1Manager {
         hardware_note_suppressed_for_live_check: hasHwNote,
       };
     }
-
-    // Indexed lookup: ONLY scan memories sharing >= 1 indexed token!
     const placeholders = queryTokens.map(() => '?').join(',');
     const hits = this.db.db
       .prepare(
@@ -541,24 +457,19 @@ export class ContinuityO1Manager {
          LIMIT 12`,
       )
       .all(ownerId, ...queryTokens);
-
     const nowCheck = now;
     const selected = [];
     let totalChars = 0;
-
     for (const h of hits) {
       if (alreadyInPrefixKeys.has(h.mem_key)) continue;
       if (h.expires_at && h.expires_at <= nowCheck) continue;
       if (isCloud && h.sensitivity !== 'ordinary') continue;
       if (isHwQ && h.category === 'hardware_note') continue; // Live system_info always wins!
-
-      // Require >= 2 matching tokens OR 1 high-specificity token (len >= 6 or alphanumeric ID/code)
       const matchedTokens = queryTokens.filter((t) =>
         `${h.mem_key} ${h.mem_value}`.toLowerCase().includes(t),
       );
       const hasHighSpec = matchedTokens.some((t) => /\d/.test(t) || t.length >= 6);
       if (h.hit_count < 2 && !hasHighSpec) continue;
-
       const lineLen = h.mem_key.length + h.mem_value.length + 18;
       if (selected.length >= MAX_RETRIEVED_FACTS || totalChars + lineLen > MAX_RETRIEVED_CHARS) break;
       selected.push({
@@ -571,7 +482,6 @@ export class ContinuityO1Manager {
       });
       totalChars += lineLen;
     }
-
     return {
       entries: selected,
       lookup_ms: Number((performance.now() - t0).toFixed(2)),
@@ -579,11 +489,6 @@ export class ContinuityO1Manager {
       hardware_note_suppressed_for_live_check: hasHwNote,
     };
   }
-
-  /**
-   * Tokenized, paginated memory recall (solves broad multi-word queries returning partial results
-   * while remaining strictly local, deterministic, and bounded — never dumping unbounded memory).
-   */
   recallMemories({ ownerId, chatId = null, query = '', listAll = false, limit = 20, offset = 0, provider = 'ollama', settings = null, nowIso = null } = {}) {
     const t0 = performance.now();
     const now = nowIso || this.nowIso();
@@ -605,14 +510,9 @@ export class ContinuityO1Manager {
         note: 'Personal memory is turned OFF by owner policy (memory_policy=off). Local memory was not accessed.',
       };
     }
-
     const boundedLimit = Math.max(1, Math.min(50, Number(limit) || 20));
     const boundedOffset = Math.max(0, Number(offset) || 0);
     const isCloud = isCloudProvider(provider);
-
-    // CRITICAL PRIVACY INVARIANT: When cloud_memory_policy is exclude_all (default or expired consent),
-    // NEVER query personal_memory or expose values, keys, existence, or sensitive/total counts!
-    // The wire payload MUST be strictly constant whether 0 or 50 local memories exist.
     if (isCloud && policies.cloud_memory_policy === 'exclude_all') {
       const sameChatKeys = chatId ? this.memoryStore.listActiveKeysForChat(ownerId, chatId) : [];
       const sameChatHint = ' To update or remove a preference written earlier in this chat, reuse its exact key from same_chat_active_keys (or pass replaces_key / call memory_forget).';
@@ -636,12 +536,10 @@ export class ContinuityO1Manager {
           : 'Personal memory recall is excluded for cloud providers by default (cloud_memory_policy=exclude_all). Local personal memory was not accessed or shared with this cloud provider; saved local preferences may or may not exist. Do not claim nothing is saved — explain that local personal memory is withheld from cloud providers by policy unless the user explicitly enables scoped cloud consent (ordinary_only) in Personal Memory settings.') + sameChatHint,
       };
     }
-
     const allActive = this.listActiveRich(ownerId, { nowIso: now }).filter((e) => {
       if (!isCloud) return true;
       return e.sensitivity === 'ordinary';
     });
-
     const cloudMeta = isCloud
       ? {
           cloud_memory_policy: 'ordinary_only',
@@ -649,12 +547,10 @@ export class ContinuityO1Manager {
           sensitive_excluded_by_policy: true,
         }
       : {};
-
     const rawQ = String(query || '').trim();
     const qTokens = (rawQ.toLowerCase().match(/[a-z0-9_.-]{2,}/g) || []).filter((t) => t.length >= 2);
     const specificTokens = qTokens.filter((t) => !BROAD_RECALL_META_WORDS.has(t) && !RETRIEVAL_STOP_WORDS.has(t) && !TOPIC_META_WORDS.has(t));
     const isBroadInventory = Boolean(listAll) || !rawQ || specificTokens.length === 0;
-
     if (isBroadInventory) {
       const slice = allActive.slice(boundedOffset, boundedOffset + boundedLimit);
       return {
@@ -672,8 +568,6 @@ export class ContinuityO1Manager {
         entries: slice,
       };
     }
-
-    // Multi-term tokenized OR scoring (exact key boost + key/value token hits)
     const scored = [];
     for (const entry of allActive) {
       const keyLow = entry.key.toLowerCase();
@@ -701,7 +595,6 @@ export class ContinuityO1Manager {
     scored.sort((a, b) => b.score - a.score || b.matchedTokens - a.matchedTokens || b.entry.updated_at.localeCompare(a.entry.updated_at));
     const totalMatches = scored.length;
     const slice = scored.slice(boundedOffset, boundedOffset + boundedLimit).map((s) => s.entry);
-
     return {
       ok: true,
       recall_mode: 'tokenized_search',
@@ -718,11 +611,6 @@ export class ContinuityO1Manager {
       entries: slice,
     };
   }
-
-  /**
-   * Returns provider-safe continuity scaling/policy metadata for system_info(scope="self").
-   * Never exposes total_active_entries, sensitive counts, or indexed_token_rows to cloud providers.
-   */
   getCloudSafeContinuitySummary({ ownerId, provider = 'ollama', settings = null, nowIso = null } = {}) {
     const now = nowIso || this.nowIso();
     const policies = this.getPolicies(settings, { nowIso: now });
@@ -751,12 +639,6 @@ export class ContinuityO1Manager {
     }
     return this.getProfileOverview({ ownerId, settings, nowIso: now }).scaling_guarantees;
   }
-
-  /**
-   * Strictly READ-ONLY continuity state inspection (0 DB writes!).
-   * Returns stable IDs, status, effective_status, delivery_state, suppression_state,
-   * trigger_mode, timestamps, and linked memory entries without mutating any table.
-   */
   inspectState({ ownerId, query = '', followupId = null, nowIso = null, provider = 'ollama', settings = null } = {}) {
     const now = nowIso || this.nowIso();
     if (isCloudProvider(provider)) {
@@ -797,10 +679,8 @@ export class ContinuityO1Manager {
       )
       .all(ownerId)
       .filter((m) => !m.expires_at || m.expires_at > now);
-
     const memByKey = new Map(rawMems.map((m) => [m.key, m]));
     const qTokens = extractTopicTokens(query);
-
     const hydrateFollowup = (f) => {
       const isExpiredNow = f.status === 'pending' && Boolean(f.expires_at && f.expires_at <= now);
       const suppressedByBoundary = this.isTopicSuppressed(ownerId, f.normalized_topic) || this.isTopicSuppressed(ownerId, f.subject);
@@ -830,7 +710,6 @@ export class ContinuityO1Manager {
         updated_at: f.updated_at,
       };
     };
-
     let hydrated = rawFups.map(hydrateFollowup);
     if (followupId) {
       hydrated = hydrated.filter((f) => f.followup_id === followupId);
@@ -840,7 +719,6 @@ export class ContinuityO1Manager {
         return qTokens.some((qt) => candToks.some((ct) => topicTokenMatches(qt, ct)));
       });
     }
-
     const matchingSups =
       qTokens.length > 0
         ? rawSups.filter((s) => {
@@ -848,7 +726,6 @@ export class ContinuityO1Manager {
             return qTokens.some((qt) => st.some((ct) => topicTokenMatches(qt, ct)));
           })
         : rawSups;
-
     const matchingMems =
       qTokens.length > 0
         ? rawMems.filter((m) => {
@@ -856,10 +733,8 @@ export class ContinuityO1Manager {
             return qTokens.some((qt) => mt.some((ct) => topicTokenMatches(qt, ct)));
           })
         : rawMems.slice(0, 10);
-
     const allHydrated = rawFups.map(hydrateFollowup);
     const countBy = (st) => allHydrated.filter((f) => f.effective_status === st).length;
-
     return {
       ok: true,
       action: 'inspect_state',
@@ -885,7 +760,6 @@ export class ContinuityO1Manager {
       },
     };
   }
-
   rememberWithPolicy({
     ownerId,
     chatId,
@@ -906,7 +780,6 @@ export class ContinuityO1Manager {
         stored: [],
       };
     }
-
     const list = Array.isArray(entries) ? entries : [];
     const metadataByKey = new Map();
     for (const raw of list) {
@@ -937,7 +810,6 @@ export class ContinuityO1Manager {
         expires_at: typeof raw?.expires_at === 'string' && raw.expires_at.trim() ? raw.expires_at.trim() : null,
       });
     }
-
     const baseRes = this.memoryStore.rememberFromTurn({
       ownerId,
       chatId,
@@ -948,7 +820,6 @@ export class ContinuityO1Manager {
       allowPartial,
     });
     if (!baseRes.ok) return baseRes;
-
     const ts = this.nowIso();
     for (const saved of baseRes.stored || []) {
       const meta = metadataByKey.get(saved.key) || { category: 'preference', sensitivity: 'ordinary', scope: 'global', expires_at: null };
@@ -970,7 +841,6 @@ export class ContinuityO1Manager {
       stored_readback: (baseRes.stored || []).map((s) => `${s.key}="${s.value}"`),
     };
   }
-
   saveExplicitFromUi({ ownerId, key, value, category = null, sensitivity = 'ordinary', expiresAt = null }) {
     const cls = classifySensitivity(`${key} ${value}`);
     if (cls.sensitivity === 'secret_blocked') throw new Error(cls.reason);
@@ -990,7 +860,6 @@ export class ContinuityO1Manager {
     this.#reindexMemoryKey(ownerId, saved.key, saved.value);
     return { ...saved, category: finalCat, sensitivity: finalSens, expires_at: expiresAt || null };
   }
-
   scheduleFollowup({
     ownerId,
     subject,
@@ -1035,7 +904,6 @@ export class ContinuityO1Manager {
             : 'Follow-up requires explicit owner opt-in: pass authorized=true ONLY if the user explicitly requested or opted into a follow-up.',
       };
     }
-
     const ts = this.nowIso();
     const slug = normalizeTopicSlug(cleanSubj);
     const tHash = hashTopic(slug);
@@ -1048,8 +916,6 @@ export class ContinuityO1Manager {
     }
     const dueIso = canonicalizeFollowupIso(dueAfter, canonicalizeFollowupIso(ts, ts), ts);
     const normExp = expiresAt !== undefined ? canonicalizeFollowupIso(expiresAt, null, ts) : undefined;
-
-    // Idempotent topic dedup: never stack duplicate pending follow-ups for the same topic!
     const existingPending = this.db.db
       .prepare(
         `SELECT id, subject, normalized_topic, sensitivity, trigger_mode, due_after, expires_at, source_memory_key
@@ -1086,7 +952,6 @@ export class ContinuityO1Manager {
         },
       };
     }
-
     const id = newId('fup');
     this.db.db
       .prepare(
@@ -1131,11 +996,6 @@ export class ContinuityO1Manager {
       },
     };
   }
-
-  /**
-   * Compact typed compound save_and_schedule: saves memory entry via exact same provenance/policy gate
-   * AND schedules opted-in follow-up linked via source_memory_key in 1 tool call (0 new schemas).
-   */
   saveAndSchedule({
     ownerId,
     chatId,
@@ -1214,7 +1074,6 @@ export class ContinuityO1Manager {
       ...(fupRes.ok ? {} : { error_code: fupRes.error_code, error: `Memory "${savedKey}" saved, but follow-up failed: ${fupRes.error}` }),
     };
   }
-
   updateFollowupStatus({ ownerId, followupId, status }) {
     if (!VALID_FOLLOWUP_STATUSES.has(status)) throw new Error(`Invalid follow-up status: ${status}`);
     const cleanId = String(followupId || '').trim();
@@ -1257,7 +1116,6 @@ export class ContinuityO1Manager {
       status: info.changes > 0 ? status : existing.status,
     };
   }
-
   listFollowups(ownerId, { nowIso = null } = {}) {
     const now = nowIso || this.nowIso();
     this.db.db
@@ -1267,15 +1125,12 @@ export class ContinuityO1Manager {
       .prepare(`SELECT id, subject, normalized_topic, source_memory_key, source_chat_id, sensitivity, permission_state, trigger_mode, due_after, expires_at, status, last_surfaced_at, created_at, updated_at FROM continuity_followups WHERE owner_id = ? ORDER BY created_at DESC`)
       .all(ownerId);
   }
-
   claimEligibleDueFollowup({ ownerId, chatId = null, userText, provider = 'ollama', settings = null, nowIso = null }) {
     const policies = this.getPolicies(settings);
     if (policies.memory_policy === 'off' || policies.followup_policy === 'off') return null;
     if (isCloudProvider(provider)) return null;
     if (isUrgentOrTechnicalTurn(userText)) return null;
-
     const now = nowIso || this.nowIso();
-    // Anti-nag cooldown: never surface another follow-up within 12h of the most recently surfaced follow-up.
     const nowMs = Date.parse(now);
     if (Number.isFinite(nowMs)) {
       const cooldownIso = new Date(nowMs - 12 * 3600 * 1000).toISOString();
@@ -1288,17 +1143,13 @@ export class ContinuityO1Manager {
         .get(ownerId, cooldownIso);
       if (recent) return null;
     }
-
     this.db.db
       .prepare(`UPDATE continuity_followups SET status = 'expired', updated_at = ? WHERE owner_id = ? AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?`)
       .run(now, ownerId, now);
-
     const candidates = this.db.db
       .prepare(`SELECT * FROM continuity_followups WHERE owner_id = ? AND status = 'pending' AND permission_state = 'authorized' AND due_after <= ? ORDER BY due_after ASC LIMIT 10`)
       .all(ownerId, now);
-
     for (const cand of candidates) {
-      // Explicit next_new_chat trigger NEVER fires in the same chat where it was scheduled!
       if (cand.trigger_mode === 'next_new_chat' && chatId && cand.source_chat_id && cand.source_chat_id === chatId) {
         continue;
       }
@@ -1319,7 +1170,6 @@ export class ContinuityO1Manager {
     }
     return null;
   }
-
   forgetMemoryAndDependents({ ownerId, key }) {
     const normKey = String(key || '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
     const res = this.memoryStore.forget({ ownerId, key: normKey });
@@ -1337,7 +1187,6 @@ export class ContinuityO1Manager {
       forgotten_at: ts,
     };
   }
-
   getProfileOverview({ ownerId, settings = null, nowIso = null }) {
     const now = nowIso || this.nowIso();
     const policies = this.getPolicies(settings, { nowIso: now });
@@ -1364,7 +1213,6 @@ export class ContinuityO1Manager {
         'Stored locally in unencrypted SQLite on this Mac (O(1) bounded prompt injection: <=5 core preferences in prefix, <=3 indexed facts on demand). Exporting creates a separate JSON snapshot; forgetting removes active profile/index rows but cannot securely erase OS backups, prior chat transcripts, or SSD wear-level blocks.',
     };
   }
-
   resetProfile({ ownerId }) {
     const mDel = this.db.db.prepare('DELETE FROM personal_memory WHERE owner_id = ?').run(ownerId);
     const iDel = this.db.db.prepare('DELETE FROM continuity_token_index WHERE owner_id = ?').run(ownerId);

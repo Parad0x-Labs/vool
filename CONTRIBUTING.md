@@ -29,7 +29,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full request lifecycle
 
 ```text
 vool/
-├── src/               # 30 zero-dep Node.js ESM runtime modules
+├── bin/               # `vool` zero-dep terminal & headless SSH CLI (`vool status`, `vool spark buy`, `vool gift`)
+├── src/               # Zero-dep Node.js ESM runtime, routes, local 3-Gear advisor & CLI modules
 ├── public/            # Vanilla DOM UI (strict CSP: 0 innerHTML)
 ├── desktop/src-tauri/ # Thin Tauri v2 desktop shell (.dmg, NSIS .exe, .deb)
 ├── packaging/         # Portable CLI wrappers & per-user launchers (macOS, Windows, Linux)
@@ -46,7 +47,7 @@ vool/
 | :--- | :--- |
 | • **Workbench UI/UX polish** in `public/` (accessibility, keyboard shortcuts, layout, themes) | • **Authority & approval logic** (`src/authority.mjs`, `src/shell.mjs` confinement policies) |
 | • **Skills Hub improvements & `SKILL.md` recipes** | • **Secret storage & Tauri IPC capabilities** (`src/secrets.mjs`, `desktop/src-tauri/capabilities/`) |
-| • **Provider ergonomics** (Ollama discovery, OpenRouter picker UX, pricing/telemetry display) | • **Static system prompt prefix & core tool schemas** (guarded by `F018-10` KV-cache parity tests) |
+| • **Provider ergonomics** (Ollama discovery, SSD model drive picker, VOOL Spark / OpenRouter picker UX, pricing/telemetry display) | • **Static system prompt prefix & core tool schemas** (guarded by `F018-10` KV-cache parity tests) |
 | • **Cross-platform packaging & Linux/Windows compatibility** | • **Adding ANY runtime npm dependency** (`package.json` `dependencies` must remain empty!) |
 | • **Documentation, benchmarks, and deterministic `node:test` coverage** | • **SQLite schema migrations** that alter persisted user profile tables (`src/db.mjs`) |
 

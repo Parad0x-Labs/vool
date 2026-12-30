@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  VOOL 1.0 GOBLIN (Foundation 018 Release Closure) — Windows PowerShell Lifecycle & Verification Controller
+  VOOL Goblin — Windows PowerShell Lifecycle & Verification Controller
 .DESCRIPTION
   Validates Node.js >= 22.13.0 and built-in node:sqlite capability, and delegates installation
   integrity check, background start, status, ownership-verified shutdown, restart, foreground

@@ -73,9 +73,9 @@ fn generate_csprng_hex_32() -> String {
     let mut bytes = [0u8; 32];
     #[cfg(unix)]
     {
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            let _ = f.read_exact(&mut bytes);
-        }
+        let mut f = std::fs::File::open("/dev/urandom").expect("Failed to open /dev/urandom");
+        f.read_exact(&mut bytes)
+            .expect("Failed to read 32 CSPRNG bytes from /dev/urandom");
     }
     #[cfg(target_os = "windows")]
     {
@@ -144,7 +144,7 @@ impl RuntimeState {
                     .stderr(Stdio::null())
                     .status();
             }
-            let deadline = Instant::now() + Duration::from_millis(1500);
+            let deadline = Instant::now() + Duration::from_millis(3000);
             while Instant::now() < deadline {
                 match child.try_wait() {
                     Ok(Some(_)) => break,
@@ -352,6 +352,7 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
         .env("GOBLIN_PORT", port.to_string())
         .env("GOBLIN_NO_OPEN", "1")
         .env("GOBLIN_DESKTOP_SHELL", "tauri-v2")
+        .env("GOBLIN_DESKTOP_BINARY_VERSION", env!("CARGO_PKG_VERSION"))
         .env("GOBLIN_PARENT_PID", std::process::id().to_string())
         .env("GOBLIN_LAUNCH_INSTANCE_ID", &instance_id)
         .env_remove("GOBLIN_SESSION_TOKEN")
@@ -457,7 +458,7 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
                 let elapsed_ms = started.elapsed().as_millis() as u64;
                 if let Ok(mut info) = info_arc.lock() {
                     info.ready = true;
-                    info.url = Some(boot_url.clone());
+                    info.url = Some(format!("http://127.0.0.1:{}/", port));
                     info.startup_ms = Some(elapsed_ms);
                 }
                 if let Some(win) = app_handle.get_webview_window("main") {
@@ -508,21 +509,144 @@ async fn pick_folder(app: AppHandle, #[allow(unused_variables)] window: tauri::W
     }
 }
 
-#[tauri::command]
-fn reveal_in_file_manager(target_path: String) -> Result<(), String> {
-    let trimmed = target_path.trim();
+fn is_subpath_ci(base: &Path, target: &Path) -> bool {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let b: Vec<String> = base.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
+        let t: Vec<String> = target.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
+        return t.len() >= b.len() && t[..b.len()] == b[..];
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        target.starts_with(base)
+    }
+}
+
+fn validate_reveal_target_path(raw_input: &str) -> Result<PathBuf, String> {
+    let trimmed = raw_input.trim();
     if trimmed.is_empty() {
         return Err("Empty path".to_string());
     }
+    if trimmed.chars().any(|c| c == '\0' || c == '\r' || c == '\n') {
+        return Err("Control characters in path are blocked".to_string());
+    }
+    if trimmed.starts_with(r"\\")
+        || trimmed.starts_with("//")
+        || trimmed.to_ascii_lowercase().starts_with(r"\\?\unc\")
+    {
+        return Err("UNC network paths are blocked".to_string());
+    }
     let p = Path::new(trimmed);
     if !p.exists() {
-        return Err(format!("Path does not exist: {}", trimmed));
+        return Err("Target path does not exist".to_string());
     }
+    let canonical = normalize_windows_verbatim_path(
+        p.canonicalize()
+            .map_err(|_| "Unable to resolve canonical target path".to_string())?,
+    );
+    let disp = canonical.to_string_lossy();
+    if disp.starts_with(r"\\") || disp.starts_with("//") {
+        return Err("UNC network paths are blocked".to_string());
+    }
+
+    // Block sensitive OS and credential directories
+    #[cfg(not(target_os = "windows"))]
+    {
+        for sys_dir in ["/System", "/etc", "/private/etc", "/var/db", "/private/var/db", "/proc", "/sys", "/dev", "/Library/Keychains"] {
+            if is_subpath_ci(Path::new(sys_dir), &canonical) {
+                return Err("Revealing protected system path is blocked".to_string());
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for sys_dir in [
+            std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string()),
+            r"C:\Program Files".to_string(),
+            r"C:\Program Files (x86)".to_string(),
+            r"C:\ProgramData".to_string(),
+        ] {
+            if is_subpath_ci(Path::new(&sys_dir), &canonical) {
+                return Err("Revealing protected Windows system path is blocked".to_string());
+            }
+        }
+    }
+
+    let home_opt = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .map(PathBuf::from)
+        .map(|h| normalize_windows_verbatim_path(h.canonicalize().unwrap_or(h)));
+
+    if let Some(ref home) = home_opt {
+        for sens in [
+            ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".password-store",
+            "Library/Keychains", "AppData/Roaming/Microsoft/Credentials",
+            "AppData/Roaming/Microsoft/Protect", "AppData/Local/Microsoft/Credentials",
+            "AppData/Local/Microsoft/Vault",
+        ] {
+            let mut sp = home.clone();
+            for part in sens.split('/') {
+                sp.push(part);
+            }
+            if is_subpath_ci(&sp, &canonical) {
+                return Err("Revealing sensitive credential path is blocked".to_string());
+            }
+        }
+    }
+
+    let temp_canon = {
+        let t = std::env::temp_dir();
+        normalize_windows_verbatim_path(t.canonicalize().unwrap_or(t))
+    };
+    let in_home = home_opt.as_ref().map(|h| is_subpath_ci(h, &canonical)).unwrap_or(false);
+    let in_temp = is_subpath_ci(&temp_canon, &canonical)
+        || is_subpath_ci(Path::new("/tmp"), &canonical)
+        || is_subpath_ci(Path::new("/private/tmp"), &canonical);
+    let in_external = is_subpath_ci(Path::new("/Volumes"), &canonical)
+        || is_subpath_ci(Path::new("/media"), &canonical)
+        || is_subpath_ci(Path::new("/mnt"), &canonical)
+        || is_subpath_ci(Path::new("/run/media"), &canonical);
+    let in_app = is_subpath_ci(Path::new("/Applications/VOOL.app"), &canonical)
+        || std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.to_path_buf()))
+            .map(|d| is_subpath_ci(&d, &canonical))
+            .unwrap_or(false);
+    #[cfg(target_os = "windows")]
+    let in_win_data_drive = {
+        let low = disp.to_ascii_lowercase();
+        low.len() >= 3 && low.as_bytes()[1] == b':' && !low.starts_with("c:\\")
+    };
+    #[cfg(not(target_os = "windows"))]
+    let in_win_data_drive = false;
+
+    if !(in_home || in_temp || in_external || in_app || in_win_data_drive) {
+        return Err("Path is outside allowed user workspace/home scope".to_string());
+    }
+    Ok(canonical)
+}
+
+#[tauri::command]
+fn reveal_in_file_manager(target_path: String) -> Result<(), String> {
+    let canonical = validate_reveal_target_path(&target_path)?;
+    let p = canonical.as_path();
     let is_dir = p.is_dir();
     #[cfg(target_os = "macos")]
     {
+        let lower_ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_macos_bundle = matches!(
+            lower_ext.as_str(),
+            "app" | "pkg" | "bundle" | "kext" | "plugin" | "prefpane"
+        );
         let mut cmd = Command::new("/usr/bin/open");
         if !is_dir {
+            cmd.arg("-R");
+        } else if is_macos_bundle {
             cmd.arg("-R");
         }
         cmd.arg(p)
@@ -540,7 +664,6 @@ fn reveal_in_file_manager(target_path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let canonical = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let raw_disp = canonical.display().to_string();
         let clean = raw_disp.strip_prefix(r"\\?\").unwrap_or(&raw_disp);
         if clean.contains('"') || clean.starts_with(r"\\") { return Err("Invalid Windows Explorer path".to_string()); }
@@ -579,6 +702,24 @@ fn set_dock_badge(
     Ok(())
 }
 
+fn is_allowed_main_webview_navigation(nav_url: &tauri::Url, bound_port: u16) -> bool {
+    let scheme = nav_url.scheme();
+    if scheme == "tauri" || scheme == "about" || scheme == "blob" {
+        return true;
+    }
+    let host = nav_url.host_str().unwrap_or("");
+    if (scheme == "http" || scheme == "https") && host == "tauri.localhost" {
+        return true;
+    }
+    if scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
+        if nav_url.path().ends_with("/workspace-html-preview") {
+            return false;
+        }
+        return nav_url.port() == Some(bound_port);
+    }
+    false
+}
+
 fn build_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
@@ -614,6 +755,18 @@ pub fn run() {
         ])
         .setup(|app| {
             let state = app.state::<RuntimeState>();
+            let info_for_nav = Arc::clone(&state.info);
+            if let Some(win_cfg) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), win_cfg)?
+                    .on_navigation(move |nav_url| {
+                        let bound_port = info_for_nav
+                            .lock()
+                            .map(|g| g.port)
+                            .unwrap_or(DEFAULT_DESKTOP_PORT);
+                        is_allowed_main_webview_navigation(nav_url, bound_port)
+                    })
+                    .build()?;
+            }
             spawn_and_monitor_runtime(app.handle(), &state);
             Ok(())
         })
@@ -649,10 +802,25 @@ mod acl_tests {
         let allowed_origins = [
             Origin::Local,
             Origin::Remote {
-                url: "http://127.0.0.1:41852/".parse().unwrap(),
+                url: "http://127.0.0.1:41866/".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/?boot=abc".parse().unwrap(),
             },
             Origin::Remote {
                 url: "http://127.0.0.1:41852/?chat=chat_test_123".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/#spark".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/?boot=abc#spark".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/index.html".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/index.html?boot=abc".parse().unwrap(),
             },
             Origin::Remote {
                 url: "http://127.0.0.1:59123/".parse().unwrap(),
@@ -664,6 +832,14 @@ mod acl_tests {
             },
             Origin::Remote {
                 url: "http://192.168.1.50:41845/".parse().unwrap(),
+            },
+            Origin::Remote {
+                url: "http://127.0.0.1:41866/api/chats/c1/workspace-html-preview?path=a.html"
+                    .parse()
+                    .unwrap(),
+            },
+            Origin::Remote {
+                url: "about:srcdoc".parse().unwrap(),
             },
         ];
 
@@ -690,5 +866,55 @@ mod acl_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn main_webview_navigation_allows_win32_http_tauri_localhost_and_blocks_external_hosts() {
+        let port = 41866u16;
+        for allowed in [
+            "http://tauri.localhost/",
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost/",
+            "tauri://localhost/",
+            "about:blank",
+            "blob:http://127.0.0.1:41866/550e8400-e29b-41d4-a716-446655440000",
+            "http://127.0.0.1:41866/?boot=abc",
+            "http://localhost:41866/",
+        ] {
+            let u: tauri::Url = allowed.parse().unwrap();
+            assert!(
+                super::is_allowed_main_webview_navigation(&u, port),
+                "Expected navigation `{}` to be ALLOWED",
+                allowed
+            );
+        }
+        for blocked in [
+            "https://evil.example.com/",
+            "https://vool.dev/terms",
+            "http://127.0.0.1:9999/",
+            "http://localhost:8080/",
+            "http://192.168.1.50:41866/",
+            "http://127.0.0.1:41866/api/chats/chat_1/workspace-html-preview?path=index.html",
+        ] {
+            let u: tauri::Url = blocked.parse().unwrap();
+            assert!(
+                !super::is_allowed_main_webview_navigation(&u, port),
+                "Expected navigation `{}` to be BLOCKED",
+                blocked
+            );
+        }
+    }
+
+    #[test]
+    fn reveal_in_file_manager_restricts_scope_and_blocks_unc_and_system_paths() {
+        assert!(super::validate_reveal_target_path(r"\\192.168.1.9\share\a.txt").is_err());
+        assert!(super::validate_reveal_target_path("//evil.example/share/a.txt").is_err());
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert!(super::validate_reveal_target_path("/etc/hosts").is_err());
+            assert!(super::validate_reveal_target_path("/dev/null").is_err());
+        }
+        let tmp_dir = std::env::temp_dir();
+        assert!(super::validate_reveal_target_path(&tmp_dir.to_string_lossy()).is_ok());
     }
 }

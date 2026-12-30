@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * VOOL 1.0 GOBLIN — Shared Cross-Platform Lifecycle Controller (macOS, Linux, Windows)
+ * VOOL Goblin — Shared Cross-Platform Lifecycle Controller (macOS, Linux, Windows)
  * Avoids top-level import of db/server so prereq diagnostics work on any Node build.
  */
 import crypto from 'node:crypto';
@@ -104,8 +104,8 @@ export function evaluateHealthzMatch(
     !data ||
     typeof data !== 'object' ||
     data.ok !== true ||
-    data.provenance?.codename !== APP_CODENAME ||
-    data.provenance?.app_name !== APP_NAME ||
+    (data.provenance?.codename && data.provenance.codename !== APP_CODENAME) ||
+    (data.provenance?.app_name && data.provenance.app_name !== APP_NAME) ||
     !data.paths?.repo_root ||
     !data.paths?.profile_dir
   ) {
@@ -394,22 +394,42 @@ export async function verifyOwnedGoblinProcess({
 export function readLauncherState({ pidFile, instanceFile }) {
   let instance = null;
   if (instanceFile && fs.existsSync(instanceFile)) {
-    try { instance = JSON.parse(fs.readFileSync(instanceFile, 'utf8')); } catch { instance = null; }
+    try {
+      if (!fs.lstatSync(instanceFile).isSymbolicLink()) instance = JSON.parse(fs.readFileSync(instanceFile, 'utf8'));
+    } catch { instance = null; }
   }
   let pidFromFile = null;
   if (pidFile && fs.existsSync(pidFile)) {
     try {
-      const parsed = Number(fs.readFileSync(pidFile, 'utf8').trim());
-      if (Number.isInteger(parsed) && parsed > 0) pidFromFile = parsed;
+      if (!fs.lstatSync(pidFile).isSymbolicLink()) {
+        const parsed = Number(fs.readFileSync(pidFile, 'utf8').trim());
+        if (Number.isInteger(parsed) && parsed > 0) pidFromFile = parsed;
+      }
     } catch { pidFromFile = null; }
   }
   return { hasFiles: Boolean((pidFile && fs.existsSync(pidFile)) || (instanceFile && fs.existsSync(instanceFile))), pid: Number(instance?.pid || pidFromFile || 0) || null, instance };
 }
 
+function writeAtomicStateFile0600(targetFile, content) {
+  if (!targetFile) return;
+  try {
+    const st = fs.lstatSync(targetFile);
+    if (st.isSymbolicLink()) throw new Error(`Refusing to write launcher state through symlink: ${targetFile}`);
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
+  }
+  const tmpFile = `${targetFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpFile, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  if (process.platform !== 'win32') {
+    try { fs.chmodSync(tmpFile, 0o600); } catch {}
+  }
+  fs.renameSync(tmpFile, targetFile);
+}
+
 export function writeLauncherState({ pidFile, instanceFile }, stateObj) {
   fs.mkdirSync(path.dirname(pidFile), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(pidFile, `${stateObj.pid}\n`, { encoding: 'utf8', mode: 0o600 });
-  fs.writeFileSync(instanceFile, `${JSON.stringify(stateObj, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  writeAtomicStateFile0600(pidFile, `${stateObj.pid}\n`);
+  writeAtomicStateFile0600(instanceFile, `${JSON.stringify(stateObj, null, 2)}\n`);
 }
 
 export function removeLauncherState({ pidFile, instanceFile }) {
@@ -660,19 +680,31 @@ export async function runLauncherCommand(
     fs.mkdirSync(config.profileDir, { recursive: true, mode: 0o700 });
     const launchInstanceId = `inst_${crypto.randomUUID()}`;
     const profileIdentityHash = computeProfileIdentityHash(config.profileDir, { platform });
+    const useStdinHandshake = String(env?.GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK || '').trim() !== '1';
+    const sessionToken = useStdinHandshake ? crypto.randomBytes(32).toString('hex') : null;
+    const bootNonce = useStdinHandshake ? crypto.randomBytes(32).toString('hex') : null;
     const childEnv = buildServerChildEnv({ baseEnv: env, config, useOsAppData: parsed.useOsAppData, launchInstanceId });
+    if (useStdinHandshake) {
+      childEnv.GOBLIN_IPC_HANDSHAKE = 'stdin';
+      delete childEnv.GOBLIN_SESSION_TOKEN;
+      delete childEnv.GOBLIN_BOOT_NONCE;
+    }
     const serverArgs = buildServerChildArgs({ repoRoot: config.repoRoot, profileDir: config.profileDir, launchInstanceId, platform });
     const serverEntry = serverArgs[0];
+    const stdinMode = useStdinHandshake ? 'pipe' : 'ignore';
 
     let outFd = null, errFd = null, child = null;
     try {
       if (platform === 'win32') {
         outFd = fs.openSync(statePaths.stdoutLog, 'a', 0o600);
         errFd = fs.openSync(statePaths.stderrLog, 'a', 0o600);
-        child = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, detached: true, windowsHide: true, stdio: ['ignore', outFd, errFd] });
+        child = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, detached: true, windowsHide: true, stdio: [stdinMode, outFd, errFd] });
       } else {
         outFd = fs.openSync(statePaths.logFile, 'a', 0o600);
-        child = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, detached: true, stdio: ['ignore', outFd, outFd] });
+        child = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, detached: true, stdio: [stdinMode, outFd, outFd] });
+      }
+      if (useStdinHandshake && child?.stdin) {
+        try { child.stdin.end(`${JSON.stringify({ session_token: sessionToken, boot_nonce: bootNonce })}\n`); } catch {}
       }
     } finally {
       if (outFd !== null) { try { fs.closeSync(outFd); } catch {} }
@@ -690,7 +722,7 @@ export async function runLauncherCommand(
     child.once('exit', (code, sig) => { childExited = true; childExitCode = code; childExitSignal = sig; });
     child.once('error', (err) => { spawnErr = err; childExited = true; });
 
-    writeLauncherState(statePaths, { pid: spawnedPid, launch_instance_id: launchInstanceId, profile_identity_hash: profileIdentityHash, port: config.port, url: baseUrl, data_location_mode: config.dataLocationMode, repo_root: config.repoRoot, profile_dir: config.profileDir, workspace_base: config.workspaceBase, started_at: new Date().toISOString() });
+    writeLauncherState(statePaths, { pid: spawnedPid, launch_instance_id: launchInstanceId, profile_identity_hash: profileIdentityHash, port: config.port, url: baseUrl, ...(sessionToken ? { session_token: sessionToken } : {}), data_location_mode: config.dataLocationMode, repo_root: config.repoRoot, profile_dir: config.profileDir, workspace_base: config.workspaceBase, started_at: new Date().toISOString() });
 
     const timeoutMs = parsed.startupTimeoutMs || Math.max(500, Number(env?.GOBLIN_STARTUP_TIMEOUT_MS) || 8000);
     const deadline = Date.now() + timeoutMs;
@@ -709,14 +741,16 @@ export async function runLauncherCommand(
         const match = evaluateHealthzMatch(health, { expectedRepoRoot: config.repoRoot, expectedProfileDir: config.profileDir, expectedPid: spawnedPid, expectedInstanceId: launchInstanceId }, { platform });
         if (match.matched) {
           child.unref();
+          const browserLaunchUrl = bootNonce ? `${baseUrl}/?boot=${bootNonce}` : baseUrl;
           stdout(`${LABEL} started (PID ${spawnedPid})`);
           stdout(`Instance:  ${launchInstanceId}`);
           stdout(`URL:       ${baseUrl}`);
+          if (bootNonce) stdout(`Auth URL:  ${browserLaunchUrl}`);
           stdout(`Mode:      ${config.dataLocationMode}`);
           stdout(`Profile:   ${config.profileDir}`);
           stdout(`Workspace: ${config.workspaceBase}`);
           stdout(`Log:       ${platform === 'win32' ? statePaths.stdoutLog : statePaths.logFile}`);
-          if (parsed.openBrowser) maybeOpenBrowser(baseUrl, { env, platform });
+          if (parsed.openBrowser) maybeOpenBrowser(browserLaunchUrl, { env, platform });
           return 0;
         }
         let cleanupConfirmed = true;
@@ -768,7 +802,8 @@ export async function runLauncherCommand(
     }
     const outFile = parsed.outputPath ? path.resolve(parsed.outputPath) : path.join(config.repoRoot, 'outputs', 'diagnostic-bundle.json');
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    const res = await fetch(`${baseUrl}/api/diagnostics/bundle`, { headers: { Accept: 'application/json' } });
+    const reqHeaders = { Accept: 'application/json', ...(state.instance?.session_token ? { 'X-Goblin-Session': state.instance.session_token } : {}) };
+    const res = await fetch(`${baseUrl}/api/diagnostics/bundle`, { headers: reqHeaders });
     if (!res.ok) { stderr(`[ERROR] Diagnostic bundle request failed with HTTP ${res.status}.`); return 1; }
     fs.writeFileSync(outFile, `${JSON.stringify(await res.json(), null, 2)}\n`, 'utf8');
     stdout(`Exported privacy-safe diagnostic bundle to ${outFile}`);
@@ -787,7 +822,7 @@ export async function runLauncherCommand(
     const childEnv = buildServerChildEnv({ baseEnv: env, config, useOsAppData: parsed.useOsAppData, launchInstanceId });
     const serverArgs = buildServerChildArgs({ repoRoot: config.repoRoot, profileDir: config.profileDir, launchInstanceId, platform });
     return new Promise((resolve) => {
-      const fg = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, stdio: 'inherit' });
+      const fg = spawn(process.execPath, serverArgs, { cwd: config.repoRoot, env: childEnv, stdio: 'inherit', windowsHide: true });
       const forwardSig = (sig) => { try { fg.kill(sig); } catch {} };
       process.on('SIGINT', () => forwardSig('SIGINT'));
       process.on('SIGTERM', () => forwardSig('SIGTERM'));
@@ -804,7 +839,7 @@ export async function runLauncherCommand(
     const smokeScript = fs.existsSync(packedSmoke) ? packedSmoke : repoSmoke;
     if (!fs.existsSync(smokeScript)) { stderr(`[ERROR] Smoke verification script not found at ${smokeScript}`); return 1; }
     return new Promise((resolve) => {
-      const child = spawn(process.execPath, [smokeScript], { cwd: config.repoRoot, env, stdio: 'inherit' });
+      const child = spawn(process.execPath, [smokeScript], { cwd: config.repoRoot, env, stdio: 'inherit', windowsHide: true });
       child.on('exit', (exitCode) => resolve(exitCode ?? 1));
       child.on('error', () => resolve(1));
     });

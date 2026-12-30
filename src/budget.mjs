@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
-import { getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
+import os from 'node:os';
+import { computeHardwareEnvelope, getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
+import { resolveZeroSpillLocalNumCtx } from './local/kv_slot_budget.mjs';
 
+export function resolveDefaultLocalKeepAlive({
+  platform = !process.env.NODE_TEST_CONTEXT ? process.platform : 'darwin',
+  systemRamBytes = !process.env.NODE_TEST_CONTEXT ? os.totalmem() : 16 * 1024 ** 3,
+} = {}) {
+  return platform === 'win32' && systemRamBytes > 0 && systemRamBytes <= 10 * 1024 ** 3 ? '2m' : '15m';
+}
 /**
  * Conservative, schema-inclusive context budgeter with model-aware output budgets
  * and transparent per-component prompt-token attribution.
@@ -8,19 +16,16 @@ import { getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
  * Core invariant enforced on EVERY trim step and final acceptance check:
  *   systemTokens + keptHistoryTokens + activeTokens + schemaTokens + framingTokens + outputReserve <= effectiveContext
  */
-
 const BYTES_PER_TOKEN = 3.2;
 const MESSAGE_OVERHEAD_TOKENS = 6;
 const TEMPLATE_FRAMING_TOKENS = 16;
 const TOOL_PER_DEF_OVERHEAD = 24;
 const IMAGE_ESTIMATE_TOKENS = 1024;
-
 export function estimateTextTokens(text) {
   if (!text) return 0;
   const bytes = Buffer.byteLength(String(text), 'utf8');
   return Math.ceil(bytes / BYTES_PER_TOKEN);
 }
-
 export function estimateMessageTokens(msg) {
   if (!msg || typeof msg !== 'object') return 0;
   let total = MESSAGE_OVERHEAD_TOKENS;
@@ -54,13 +59,11 @@ export function estimateMessageTokens(msg) {
   }
   return Math.ceil(total);
 }
-
 export function estimateToolSchemaTokens(tools) {
   if (!Array.isArray(tools) || tools.length === 0) return 0;
   const serialized = JSON.stringify(tools);
   return Math.ceil(Buffer.byteLength(serialized, 'utf8') / BYTES_PER_TOKEN) + tools.length * TOOL_PER_DEF_OVERHEAD;
 }
-
 function parseParameterBillions(paramSizeStr) {
   if (!paramSizeStr || typeof paramSizeStr !== 'string') return null;
   const m = paramSizeStr.trim().match(/^(\d+(?:\.\d+)?)\s*([BMK])$/i);
@@ -72,18 +75,21 @@ function parseParameterBillions(paramSizeStr) {
   if (unit === 'K') return val / 1_000_000;
   return null;
 }
-
 /**
  * Resolves serving context window transparently without hiding unknown limits
  * or imposing a universal arbitrary 8K cap.
  */
 export function resolveEffectiveContext({
   modelInfo = null,
+  modelName = null,
+  toolsEnabled = false,
   userCtxOverride = null,
   unknownFallbackCap = 8192,
   provider = null,
   localMemoryBytes = undefined,
   runtimeSafeCtxCap = null,
+  platform = undefined,
+  systemRamBytes = undefined,
 } = {}) {
   const nativeCtx =
     modelInfo && typeof modelInfo.context_length === 'number' && modelInfo.context_length > 0
@@ -91,12 +97,10 @@ export function resolveEffectiveContext({
       : null;
   const verified = Boolean(modelInfo?.context_length_verified && nativeCtx !== null);
   const safeRuntimeCap = Number(runtimeSafeCtxCap ?? modelInfo?.runtime_safe_ctx_cap ?? 0);
-
   const overrideVal =
     typeof userCtxOverride === 'number' && Number.isFinite(userCtxOverride) && userCtxOverride >= 512
       ? Math.floor(userCtxOverride)
       : null;
-
   if (overrideVal !== null) {
     let effective = nativeCtx !== null ? Math.min(overrideVal, nativeCtx) : overrideVal;
     if (safeRuntimeCap >= 2048 && effective > safeRuntimeCap) effective = Math.floor(safeRuntimeCap);
@@ -107,31 +111,54 @@ export function resolveEffectiveContext({
       source: safeRuntimeCap >= 2048 && overrideVal > safeRuntimeCap ? 'vram_safe_cap' : verified && overrideVal > nativeCtx ? 'model_clamped_override' : 'user_override',
     };
   }
-
   if (verified && nativeCtx !== null) {
-    if (modelInfo?.provider === 'openrouter' || provider === 'openrouter') {
-      const effective = Math.min(nativeCtx, 262144);
-      return { effective_context: effective, native_context_length: nativeCtx, capacity_verified: true, source: effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified' };
+    const pLow = String(provider || modelInfo?.provider || '').toLowerCase();
+    if (pLow === 'openrouter' || pLow === 'vool_cloud') {
+      const mId = String(modelName || modelInfo?.name || '').trim().toLowerCase();
+      const voolToolCap =
+        toolsEnabled && (pLow === 'vool_cloud' || mId.startsWith('vool/'))
+          ? mId === 'vool/frontier'
+            ? 160_000
+            : /^vool\/(?:mind|auto|fast)$/.test(mId) || !mId
+              ? 130_000
+              : null
+          : null;
+      const rawCap = voolToolCap ? Math.min(262144, voolToolCap) : 262144;
+      const effective = Math.min(nativeCtx, rawCap);
+      return {
+        effective_context: effective,
+        native_context_length: nativeCtx,
+        capacity_verified: true,
+        source: voolToolCap && effective < nativeCtx ? 'vool_fleet_tool_cap' : effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified',
+      };
     }
     const paramsB = parseParameterBillions(modelInfo?.details?.parameter_size);
-    let practicalCap = paramsB !== null && paramsB > 12 ? 12288 : 24576;
-    let vramClamped = false;
     const modelBytes = Number(modelInfo?.size_bytes ?? modelInfo?.size ?? 0);
     const memBudget = typeof localMemoryBytes === 'number' && localMemoryBytes > 0
       ? localMemoryBytes
       : modelBytes > 0 && !process.env.NODE_TEST_CONTEXT
         ? getCachedLocalMemoryBudgetBytes()
         : 0;
-    if (modelBytes > 0 && memBudget > 0) {
-      const ratio = modelBytes / memBudget;
-      const hwCap = ratio >= 0.7 ? 8192 : ratio >= 0.58 ? 16384 : practicalCap;
-      if (hwCap < practicalCap) { practicalCap = hwCap; vramClamped = true; }
-    }
-    if (safeRuntimeCap >= 2048 && safeRuntimeCap < practicalCap) {
-      practicalCap = Math.floor(safeRuntimeCap);
-      vramClamped = true;
-    }
-    const effective = Math.min(nativeCtx, practicalCap);
+    const usableVramBytes =
+      typeof modelInfo?.usable_vram_bytes === 'number' && modelInfo.usable_vram_bytes > 0
+        ? modelInfo.usable_vram_bytes
+        : !process.env.NODE_TEST_CONTEXT && typeof localMemoryBytes !== 'number'
+          ? computeHardwareEnvelope().usableAcceleratorBytes
+          : 0;
+    const effPlatform = platform ?? (!process.env.NODE_TEST_CONTEXT ? process.platform : null);
+    const effSysRam = typeof systemRamBytes === 'number' && systemRamBytes > 0 ? systemRamBytes : (!process.env.NODE_TEST_CONTEXT ? os.totalmem() : 0);
+    const { effective, vramClamped } = resolveZeroSpillLocalNumCtx({
+      nativeCtx,
+      paramsB,
+      modelBytes,
+      memBudget,
+      usableVramBytes,
+      kvGeometry: modelInfo?.kv_geometry || null,
+      goblinManagedOllama: Boolean(modelInfo?.goblin_managed_ollama),
+      effPlatform,
+      effSysRam,
+      safeRuntimeCap,
+    });
     return {
       effective_context: effective,
       native_context_length: nativeCtx,
@@ -139,9 +166,8 @@ export function resolveEffectiveContext({
       source: vramClamped && effective < nativeCtx ? 'vram_safe_cap' : effective < nativeCtx ? 'model_practical_cap' : 'model_verified',
     };
   }
-
-  const isCloudFallback =
-    String(provider || modelInfo?.provider || '').toLowerCase() === 'openrouter';
+  const pFallback = String(provider || modelInfo?.provider || '').toLowerCase();
+  const isCloudFallback = pFallback === 'openrouter' || pFallback === 'vool_cloud';
   return {
     effective_context: Math.floor(isCloudFallback ? Math.max(unknownFallbackCap, 32768) : unknownFallbackCap),
     native_context_length: null,
@@ -149,7 +175,6 @@ export function resolveEffectiveContext({
     source: isCloudFallback ? 'cloud_unknown_fallback' : 'unknown_conservative_fallback',
   };
 }
-
 /**
  * Model-aware output token budget:
  * - Honors explicit numeric user override when configured.
@@ -160,11 +185,12 @@ export function resolveEffectiveContext({
  */
 const FAST_THINK_CUE_RE = /(\b(?:step[- ]by[- ]step|prove|derive|debug|analyze|algorithm|theorem|equation|refactor|implement|architect)\b|```|[=<>]{2}|\b\d+\s*[%*/+-]\s*\d+)/i;
 export function resolveThinkParam({ thinkMode, toolsEnabled, userText, modelInfo, provider, callIndex = 1, hadToolError = false } = {}) {
-  if (!(modelInfo?.supports_thinking || provider === 'openrouter')) return undefined;
+  const isCloud = provider === 'openrouter' || provider === 'vool_cloud';
+  if (!(modelInfo?.supports_thinking || isCloud)) return undefined;
   if (thinkMode === 'off') return false;
   if (thinkMode === 'fast') {
     if (!toolsEnabled) return FAST_THINK_CUE_RE.test(String(userText || '')) ? undefined : false;
-    if (provider !== 'openrouter' && callIndex > 1 && !hadToolError) return false;
+    if (!isCloud && callIndex > 1 && !hadToolError) return false;
   }
   return undefined;
 }
@@ -200,8 +226,8 @@ export function resolveOutputBudget({
     modelInfo?.supports_thinking ||
       (Array.isArray(modelInfo?.capabilities) && modelInfo.capabilities.includes('thinking')),
   );
-  const isCloudProvider =
-    String(provider || modelInfo?.provider || '').toLowerCase() === 'openrouter';
+  const pOut = String(provider || modelInfo?.provider || '').toLowerCase();
+  const isCloudProvider = pOut === 'openrouter' || pOut === 'vool_cloud';
 
   if (isCloudProvider) {
     if (thinkMode !== 'off' && effectiveThink !== false && (isThinkingModel || !modelInfo)) {
@@ -247,6 +273,8 @@ export function fitConversationToBudget({
   nativeContextLength = null,
   schemaTokensOverride = null,
   sanitizeCloud = false,
+  epochFloorTurnSeq = 0,
+  hysteresisRatio = 1.0,
 }) {
   const ctxLimit = Math.floor(Number(effectiveContext));
   if (!Number.isFinite(ctxLimit) || ctxLimit <= 0) {
@@ -321,7 +349,7 @@ export function fitConversationToBudget({
     if (!hasAssistantText && !lifecycleNote) continue;
     const userContent = !sanitizeCloud && typeof turn.disposition?.wire_user_text === 'string' && turn.disposition.wire_user_text ? turn.disposition.wire_user_text : turn.user_text;
     const pairMsgs = [{ role: 'user', content: userContent }];
-    if (hasAssistantText && Array.isArray(turn.tool_history_messages) && turn.tool_history_messages.length > 0) {
+    if ((hasAssistantText || lifecycleNote) && Array.isArray(turn.tool_history_messages) && turn.tool_history_messages.length > 0) {
       pairMsgs.push(...turn.tool_history_messages);
     }
     const assistantContent = hasAssistantText
@@ -331,21 +359,55 @@ export function fitConversationToBudget({
       : lifecycleNote;
     pairMsgs.push({ role: 'assistant', content: assistantContent });
     const pairTokens = pairMsgs.reduce((sum, m) => sum + estimateMessageTokens(m), 0);
-    historyPairs.push({ msgs: pairMsgs, tokens: pairTokens });
+    historyPairs.push({ seq: Number(turn.seq || 0), msgs: pairMsgs, tokens: pairTokens });
   }
+
+  const cleanEpochFloor = Number.isInteger(epochFloorTurnSeq) && epochFloorTurnSeq > 0 ? epochFloorTurnSeq : 0;
+  const clampedHysteresis =
+    typeof hysteresisRatio === 'number' && Number.isFinite(hysteresisRatio)
+      ? Math.min(1.0, Math.max(0.5, hysteresisRatio))
+      : 1.0;
 
   let keptPairs = historyPairs.slice();
   let keptHistoryTokens = keptPairs.reduce((sum, p) => sum + p.tokens, 0);
-  let droppedTurns = 0;
+  let epochOmittedTurns = 0;
+  let newlyDroppedTurns = 0;
+
+  if (cleanEpochFloor > 0) {
+    while (keptPairs.length > 0 && keptPairs[0].seq > 0 && keptPairs[0].seq < cleanEpochFloor) {
+      const dropped = keptPairs.shift();
+      keptHistoryTokens -= dropped.tokens;
+      epochOmittedTurns += 1;
+    }
+  }
+
+  const steadyBaseRequired =
+    systemTokens + keptHistoryTokens + activeUserTokens + schemaTokens + framingTokens + reserve;
+  const isTransientToolSpike = activeToolTokens > 0 && steadyBaseRequired <= ctxLimit;
 
   const totalRequired = () =>
     systemTokens + keptHistoryTokens + activeTokens + schemaTokens + framingTokens + reserve;
 
-  while (keptPairs.length > 0 && totalRequired() > ctxLimit) {
-    const dropped = keptPairs.shift();
-    keptHistoryTokens -= dropped.tokens;
-    droppedTurns += 1;
+  if (totalRequired() > ctxLimit) {
+    const targetLimit =
+      !isTransientToolSpike && clampedHysteresis < 1.0
+        ? Math.floor(ctxLimit * clampedHysteresis)
+        : ctxLimit;
+    while (keptPairs.length > 0 && totalRequired() > targetLimit) {
+      const dropped = keptPairs.shift();
+      keptHistoryTokens -= dropped.tokens;
+      newlyDroppedTurns += 1;
+    }
   }
+
+  const steadyEpochRatcheted = newlyDroppedTurns > 0 && !isTransientToolSpike;
+  const nextEpochFloorSeq = steadyEpochRatcheted
+    ? keptPairs.length > 0 && keptPairs[0].seq > 0
+      ? keptPairs[0].seq
+      : historyPairs.length > 0 && historyPairs[historyPairs.length - 1].seq > 0
+        ? historyPairs[historyPairs.length - 1].seq + 1
+        : cleanEpochFloor
+    : cleanEpochFloor;
 
   const totalInputEst = systemTokens + keptHistoryTokens + activeTokens + schemaTokens + framingTokens;
   const finalTotalRequired = totalInputEst + reserve;
@@ -376,9 +438,12 @@ export function fitConversationToBudget({
     total_input_tokens_est: totalInputEst,
     total_required_tokens: finalTotalRequired,
     remaining_input_headroom: ctxLimit - finalTotalRequired,
-    dropped_turns: droppedTurns,
+    dropped_turns: newlyDroppedTurns,
+    epoch_omitted_turns: epochOmittedTurns,
+    steady_epoch_ratcheted: steadyEpochRatcheted,
     kept_turns: keptPairs.length,
-    truncated: droppedTurns > 0,
+    truncated: newlyDroppedTurns > 0,
+    ...(nextEpochFloorSeq > 0 ? { epoch_floor_seq: nextEpochFloorSeq } : {}),
     attribution: {
       system_tokens: systemTokens,
       schema_tokens: schemaTokens,
@@ -400,6 +465,58 @@ export function classifyCallReason(reason) {
     return { kind: 'transport_retry', label: reason };
   }
   return { kind: 'semantic_continuation', label: reason };
+}
+
+export function formatProviderCallBreakdown(providerCalls = []) {
+  return (Array.isArray(providerCalls) ? providerCalls : []).map((c) => {
+    const cr = classifyCallReason(c.retry_reason);
+    const tRetries =
+      typeof c.transport_retry_count === 'number' && Number.isFinite(c.transport_retry_count)
+        ? c.transport_retry_count
+        : cr.kind === 'transport_retry'
+          ? 1
+          : 0;
+    const contReason = c.continuation_reason || (cr.kind === 'semantic_continuation' ? cr.label : null);
+    return {
+      call_index: c.call_index,
+      role: c.role,
+      provider: c.provider,
+      tools_offered_count: c.tools_offered_count,
+      schema_tokens_est: c.schema_tokens_est,
+      prompt_tokens_est: c.prompt_tokens_est,
+      prompt_eval_count: c.prompt_eval_count,
+      prompt_eval_cached_count: c.prompt_eval_cached_count ?? null,
+      prompt_eval_uncached_count: c.prompt_eval_uncached_count ?? null,
+      cache_write_tokens: c.cache_write_tokens ?? null,
+      provider_cost_usd: c.provider_cost_usd ?? null,
+      usage_anomaly: c.usage_anomaly ?? null,
+      cache_strategy: c.cache_strategy ?? null,
+      routed_lane: c.routed_lane ?? null,
+      cache_shield: c.cache_shield ?? null,
+      fuel_mode: c.fuel_mode ?? null,
+      route_reason: c.route_reason ?? null,
+      prefix_hash: c.prefix_hash ?? null,
+      estimated_reusable_prefix_tokens: c.estimated_reusable_prefix_tokens ?? null,
+      eval_count: c.eval_count,
+      ttft_ms: c.ttft_ms,
+      wall_ms: c.wall_ms,
+      provider_total_ms: c.total_duration_ns != null ? Math.round(c.total_duration_ns / 1e6) : null,
+      load_ms: c.load_duration_ns != null ? Math.round(c.load_duration_ns / 1e6) : null,
+      prompt_eval_ms: c.prompt_eval_duration_ns != null ? Math.round(c.prompt_eval_duration_ns / 1e6) : null,
+      eval_ms: c.eval_duration_ns != null ? Math.round(c.eval_duration_ns / 1e6) : null,
+      retry_reason: c.retry_reason || null,
+      transport_retry_count: tRetries,
+      continuation_reason: contReason,
+      retry_kind:
+        tRetries > 0 && contReason
+          ? 'transport_and_continuation'
+          : tRetries > 0
+            ? 'transport_retry'
+            : contReason
+              ? 'semantic_continuation'
+              : null,
+    };
+  });
 }
 
 /**
@@ -604,14 +721,49 @@ export function aggregateTurnUsageAndRetries(providerCalls = []) {
   const sumInt = (arr) => arr.reduce((a, b) => a + b, 0);
   const sumUsd = (arr) => Math.round(arr.reduce((a, b) => a + b, 0) * 1e8) / 1e8;
 
-  const billedCalls = calls.filter((c) => !(c && c.status && c.status !== 'ok' && finiteNumOrNull(c.prompt_eval_count) === null && finiteNumOrNull(c.eval_count) === null && finiteNumOrNull(c.provider_cost_usd) === null));
+  const billedCalls = calls.filter(
+    (c) =>
+      !(
+        c &&
+        c.status &&
+        c.status !== 'completed' &&
+        c.status !== 'ok' &&
+        finiteNumOrNull(c.prompt_eval_count) === null &&
+        finiteNumOrNull(c.eval_count) === null &&
+        finiteNumOrNull(c.provider_cost_usd) === null
+      ),
+  );
   const expectedReported = billedCalls.length > 0 ? billedCalls.length : totalCalls;
+  const isCloudCall = (c) => c?.provider === 'openrouter' || c?.provider === 'vool_cloud';
+  const cloudCalls = billedCalls.filter(isCloudCall);
+  const isMixedHybridCalls = cloudCalls.length > 0 && cloudCalls.length < billedCalls.length;
+  const expectedCloud = isMixedHybridCalls ? cloudCalls.length : expectedReported;
+  const cloudCacheCount = isMixedHybridCalls
+    ? cloudCalls.filter((c) => finiteNumOrNull(c.prompt_eval_cached_count) !== null).length
+    : cachedVals.length;
+  const cloudUncachedCount = isMixedHybridCalls
+    ? cloudCalls.filter((c) => finiteNumOrNull(c.prompt_eval_uncached_count) !== null).length
+    : uncachedVals.length;
+  const cloudWriteCount = isMixedHybridCalls
+    ? cloudCalls.filter((c) => finiteNumOrNull(c.cache_write_tokens) !== null).length
+    : writeVals.length;
+  const cloudCostCount = isMixedHybridCalls
+    ? cloudCalls.filter((c) => finiteNumOrNull(c.provider_cost_usd) !== null).length
+    : costVals.length;
+
   const promptComplete = expectedReported > 0 && promptVals.length >= expectedReported;
   const evalComplete = expectedReported > 0 && evalVals.length >= expectedReported;
-  const cacheComplete = expectedReported > 0 && cachedVals.length >= expectedReported;
-  const uncachedComplete = expectedReported > 0 && uncachedVals.length >= expectedReported;
-  const writeComplete = expectedReported > 0 && writeVals.length >= expectedReported;
-  const costComplete = expectedReported > 0 && costVals.length >= expectedReported;
+  const cacheComplete = expectedCloud > 0 && cloudCacheCount >= expectedCloud;
+  const uncachedComplete = isMixedHybridCalls
+    ? cacheComplete && (promptComplete || cloudUncachedCount >= expectedCloud)
+    : expectedReported > 0 && uncachedVals.length >= expectedReported;
+  const writeComplete = expectedCloud > 0 && cloudWriteCount >= expectedCloud;
+  const costComplete = expectedCloud > 0 && cloudCostCount >= expectedCloud;
+  const totalUncachedOut = uncachedComplete
+    ? isMixedHybridCalls && promptComplete
+      ? Math.max(0, sumInt(promptVals) - sumInt(cachedVals))
+      : sumInt(uncachedVals)
+    : null;
 
   const cacheStatus =
     totalCalls === 0 || cachedVals.length === 0
@@ -644,7 +796,7 @@ export function aggregateTurnUsageAndRetries(providerCalls = []) {
       total_calls: totalCalls,
     },
     prompt_eval_cached_count: cacheComplete ? sumInt(cachedVals) : null,
-    prompt_eval_uncached_count: uncachedComplete ? sumInt(uncachedVals) : null,
+    prompt_eval_uncached_count: totalUncachedOut,
     cache_write_tokens: writeComplete ? sumInt(writeVals) : null,
     cache_usage_coverage: {
       status: cacheStatus,

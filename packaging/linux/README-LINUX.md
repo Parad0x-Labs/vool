@@ -1,19 +1,19 @@
-# VOOL Goblin (`1.0.9`) — Native Linux Guide
+# VOOL Goblin (`1.1.0`) — Native Linux Guide
 
-This archive is the **native Linux release package** (`vool-goblin-1.0.9-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
+This archive is the **native Linux release package** (`vool-goblin-1.1.0-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
 
 ## 1. Prerequisites
 
 - **Node.js `>= 22.13.0`** with built-in unflagged `node:sqlite` (`DatabaseSync`).
 - **Bash** (`/usr/bin/env bash`) and standard Linux `/proc` filesystem (or `procps` `ps`) for launcher process-ownership verification.
-- **Optional:** Local [Ollama](https://ollama.com) listening on `http://127.0.0.1:11434` (override via `GOBLIN_OLLAMA_URL`), or an explicit OpenRouter API key entered in **Settings -> Model**.
+- **Optional:** Local [Ollama](https://ollama.com) listening on `http://127.0.0.1:11434` (override via `GOBLIN_OLLAMA_URL`), zero-key **VOOL Spark** (**VOOL Mind** `vool/mind`), or an explicit OpenRouter API key entered in **Settings -> Model**.
 - **Optional (desktop only):** `xdg-open` with `DISPLAY` or `WAYLAND_DISPLAY` for `--open-browser`. Headless/SSH sessions remain silent and never attempt GUI browser launch.
 
 ## 2. Unpack, Verify & Run
 
 ```bash
-tar -xzf vool-goblin-1.0.9-linux-universal.tar.gz
-cd vool-goblin-1.0.9-linux
+tar -xzf vool-goblin-1.1.0-linux-universal.tar.gz
+cd vool-goblin-1.1.0-linux
 
 # Verify packaged file integrity & runtime prerequisites
 sha256sum -c MANIFEST.sha256
@@ -38,6 +38,9 @@ To expose `vool-goblin` in `~/.local/bin` and add a Freedesktop launcher in `${X
 
 ```bash
 ./install-user.sh
+# Optional direct `vool` terminal & SSH harness symlink (also linked automatically when bin/vool is present):
+mkdir -p ~/.local/bin && [ -f ./bin/vool ] && ln -sfn "$(pwd)/bin/vool" ~/.local/bin/vool
+# Verify: vool status · vool spark buy --no-open · vool gift VOOL-GIFT-... · git diff | vool -q "review"
 # To remove only the symlink and .desktop entry later (preserves all user data):
 ./install-user.sh --uninstall
 ```

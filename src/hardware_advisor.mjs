@@ -5,12 +5,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { APP_VERSION, isLoopbackOpenAiUrl } from './config.mjs';
 import {
+  MIN_DISCRETE_VRAM_BYTES,
+  computeHardwareEnvelope,
+  getCachedLocalMemoryBudgetBytes,
+  probeDiscreteGpuVram,
+  probeWindowsRegistryDiscreteGpus,
+  readFreeDiskBytesSafe,
+} from './local/compute_envelope.mjs';
+import { buildLegacyTierCompat, resolveLocalGear } from './local/gear_catalog.mjs';
+import { discoverLocalOpenAiServers, probeVerifiedLocalOpenAiEndpoint } from './local/local_openai_discovery.mjs';
+import {
   DEFAULT_SERVICE_NAME,
   LEGACY_FALLBACK_SERVICE_NAMES,
   buildOsSecretStoreCatalog,
   buildOsSecretStoreCommand,
   detectLinuxSecretToolPath,
 } from './secrets.mjs';
+
+export {
+  computeHardwareEnvelope,
+  getCachedLocalMemoryBudgetBytes,
+  probeDiscreteGpuVram,
+  probeWindowsRegistryDiscreteGpus,
+};
 
 export const VALID_OLLAMA_PULL_TAG_RE = /^[a-zA-Z0-9._:/-]+$/;
 
@@ -21,234 +38,23 @@ export function isValidOllamaPullTag(tag) {
   return VALID_OLLAMA_PULL_TAG_RE.test(s);
 }
 
-function readFreeDiskBytesSafe(targetPath = os.homedir()) {
-  try {
-    if (typeof fs.statfsSync === 'function') {
-      const st = fs.statfsSync(targetPath);
-      const bavail = Number(st.bavail);
-      const bsize = Number(st.bsize);
-      if (Number.isFinite(bavail) && Number.isFinite(bsize) && bavail >= 0 && bsize > 0) {
-        return bavail * bsize;
-      }
-    }
-  } catch {
-    // non-fatal
-  }
-  return null;
-}
-
-const MIN_DISCRETE_VRAM_BYTES = 2 * 1024 ** 3;
-let _cachedHostGpuProbe = undefined;
-
-export function getCachedLocalMemoryBudgetBytes({ totalRamBytes = os.totalmem(), gpuVramBytes = undefined, platform = process.platform, arch = process.arch } = {}) {
-  const ram = Number.isFinite(Number(totalRamBytes)) && Number(totalRamBytes) > 0 ? Number(totalRamBytes) : os.totalmem();
-  if (platform === 'darwin' && arch === 'arm64') return ram;
-  let vram = typeof gpuVramBytes === 'number' && Number.isFinite(gpuVramBytes) ? gpuVramBytes : null;
-  if (vram === null && platform === process.platform) {
-    if (_cachedHostGpuProbe === undefined) _cachedHostGpuProbe = probeDiscreteGpuVram({ platform, arch, probeSystemGpu: true });
-    vram = typeof _cachedHostGpuProbe?.vramBytes === 'number' ? _cachedHostGpuProbe.vramBytes : 0;
-  }
-  if (typeof vram === 'number' && vram >= MIN_DISCRETE_VRAM_BYTES) {
-    return ram < 12 * 1024 ** 3 ? Math.min(vram, ram) : vram;
-  }
-  return ram;
-}
-
-export function probeDiscreteGpuVram({
-  platform = process.platform,
-  arch = process.arch,
-  sysfsDrmDir = undefined,
-  nvidiaSmiOutput = undefined,
-  probeSystemGpu = true,
-} = {}) {
-  if (platform === 'darwin' && arch === 'arm64') {
-    return { vramBytes: null, gpuModel: null, backend: 'apple_metal_unified' };
-  }
-  const parseNvidiaCsv = (csv) => {
-    let totalMib = 0;
-    const names = [];
-    for (const line of String(csv || '').split(/\r?\n/)) {
-      const idx = line.lastIndexOf(',');
-      if (idx <= 0) continue;
-      const name = line.slice(0, idx).trim();
-      const mib = Number(line.slice(idx + 1).trim());
-      if (Number.isFinite(mib) && mib >= 2048) {
-        totalMib += mib;
-        if (name && !names.includes(name)) names.push(name);
-      }
-    }
-    return totalMib > 0
-      ? { vramBytes: Math.round(totalMib * 1024 * 1024), gpuModel: names.join(' + ') || 'NVIDIA CUDA GPU', backend: 'cuda' }
-      : null;
-  };
-  if (typeof nvidiaSmiOutput === 'string') {
-    return parseNvidiaCsv(nvidiaSmiOutput) || { vramBytes: 0, gpuModel: null, backend: 'cpu_or_igpu' };
-  }
-  if (platform === 'darwin') return { vramBytes: 0, gpuModel: null, backend: 'cpu_or_igpu' };
-  if (platform === 'linux') {
-    const drmRoot = sysfsDrmDir || (probeSystemGpu ? '/sys/class/drm' : null);
-    if (drmRoot) {
-      try {
-        let drmBytes = 0;
-        const drmNames = [];
-        for (const ent of fs.readdirSync(drmRoot)) {
-          if (!/^card\d+$/.test(ent)) continue;
-          const vramFile = path.join(drmRoot, ent, 'device', 'mem_info_vram_total');
-          if (!fs.existsSync(vramFile)) continue;
-          const bytes = Number(fs.readFileSync(vramFile, 'utf8').trim());
-          if (Number.isFinite(bytes) && bytes >= MIN_DISCRETE_VRAM_BYTES) {
-            drmBytes += bytes;
-            const nameFile = path.join(drmRoot, ent, 'device', 'product_name');
-            const label = fs.existsSync(nameFile) ? fs.readFileSync(nameFile, 'utf8').trim() : '';
-            if (label && !drmNames.includes(label)) drmNames.push(label);
-          }
-        }
-        if (drmBytes >= MIN_DISCRETE_VRAM_BYTES) {
-          return { vramBytes: drmBytes, gpuModel: drmNames.join(' + ') || 'AMD ROCm / Linux Discrete GPU', backend: 'rocm_drm' };
-        }
-      } catch {
-        // non-fatal
-      }
-    }
-  }
-  if (probeSystemGpu && (platform === 'linux' || platform === 'win32')) {
-    const bins = platform === 'win32'
-      ? ['nvidia-smi.exe', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe']
-      : ['nvidia-smi'];
-    for (const bin of bins) {
-      try {
-        const out = execFileSync(bin, ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 450, windowsHide: true });
-        const parsed = parseNvidiaCsv(out);
-        if (parsed) return parsed;
-      } catch {}
-    }
-  }
-  return { vramBytes: 0, gpuModel: null, backend: 'cpu_or_igpu' };
-}
-
 /**
  * Deterministic Hardware-to-Model Setup Advisor (< 5 ms cached, 0 LLM calls, 0 external deps).
  */
-export function buildHardwareSetupAdvice({
-  totalRamBytes = os.totalmem(),
-  arch = process.arch,
-  cpuModel = os.cpus()?.[0]?.model || '',
-  platform = process.platform,
-  freeDiskBytes = undefined,
-  gpuVramBytes = undefined,
-  gpuModel = undefined,
-  nvidiaSmiOutput = undefined,
-  sysfsDrmDir = undefined,
-} = {}) {
-  const ramBytes = Number.isFinite(Number(totalRamBytes)) && Number(totalRamBytes) > 0 ? Number(totalRamBytes) : os.totalmem();
-  const diskBytes = freeDiskBytes === undefined ? readFreeDiskBytesSafe() : freeDiskBytes;
-  const totalRamGib = Number((ramBytes / 1024 ** 3).toFixed(1));
-  const totalRamGbRounded = Math.max(1, Math.round(ramBytes / 1024 ** 3));
-  const freeDiskGib = typeof diskBytes === 'number' && Number.isFinite(diskBytes) && diskBytes >= 0 ? Number((diskBytes / 1024 ** 3).toFixed(1)) : null;
-
-  const cleanCpu = String(cpuModel || '').replace(/\s+/g, ' ').trim() || `${platform}-${arch}`;
-  const isAppleSilicon = platform === 'darwin' && arch === 'arm64';
+export function buildHardwareSetupAdvice(opts = {}) {
+  const env = computeHardwareEnvelope(opts);
+  const {
+    platform, arch, cleanCpu, isAppleSilicon, hasDiscreteGpu,
+    ramBytes, totalRamGib, totalRamGbRounded, diskBytes, freeDiskGib,
+    gpuProbe, gpuVramGib, gpuVramGbRounded,
+  } = env;
   const platformLabel =
     platform === 'darwin' ? (isAppleSilicon ? 'macOS (Apple Silicon)' : 'macOS (Intel)')
       : platform === 'linux' ? `Linux (${arch})`
       : platform === 'win32' ? `Windows (${arch})` : `${platform} (${arch})`;
 
-  let gpuProbe = { vramBytes: isAppleSilicon ? null : 0, gpuModel: null, backend: isAppleSilicon ? 'apple_metal_unified' : 'cpu_or_igpu' };
-  if (!isAppleSilicon) {
-    if (typeof gpuVramBytes === 'number' && Number.isFinite(gpuVramBytes)) {
-      gpuProbe = { vramBytes: Math.max(0, gpuVramBytes), gpuModel: gpuModel || (gpuVramBytes >= MIN_DISCRETE_VRAM_BYTES ? 'Discrete GPU' : null), backend: gpuVramBytes >= MIN_DISCRETE_VRAM_BYTES ? 'discrete_gpu' : 'cpu_or_igpu' };
-    } else if (nvidiaSmiOutput !== undefined || sysfsDrmDir !== undefined) {
-      gpuProbe = probeDiscreteGpuVram({ platform, arch, sysfsDrmDir, nvidiaSmiOutput, probeSystemGpu: false });
-    } else if (platform === process.platform) {
-      if (_cachedHostGpuProbe === undefined) _cachedHostGpuProbe = probeDiscreteGpuVram({ platform, arch, probeSystemGpu: true });
-      gpuProbe = _cachedHostGpuProbe;
-    }
-  }
-  const hasDiscreteGpu = !isAppleSilicon && typeof gpuProbe.vramBytes === 'number' && gpuProbe.vramBytes >= MIN_DISCRETE_VRAM_BYTES;
-  const gpuVramGib = hasDiscreteGpu ? Number((gpuProbe.vramBytes / 1024 ** 3).toFixed(1)) : null;
-  const gpuVramGbRounded = hasDiscreteGpu ? Math.max(2, Math.round(gpuProbe.vramBytes / 1024 ** 3)) : null;
-  const isCpuOnly = !isAppleSilicon && !hasDiscreteGpu;
-
-  // Map hardware into capability tier using Unified Memory (Apple Silicon), Discrete CUDA/ROCm VRAM (Linux/Windows), or CPU-only fallback
-  let tierId, tierLabel, fastEveryday, deepCoding, swapWarning = null, pullChoices;
-  if (isCpuOnly) {
-    const tightCpu = totalRamGib < 14;
-    tierId = tightCpu ? 'under_12gb' : '12_to_20gb';
-    tierLabel = `${totalRamGbRounded} GB System RAM (CPU / Integrated GPU)`;
-    fastEveryday = tightCpu
-      ? { tag: 'qwen3.5:4b', alternate_tag: 'gemma4:e2b', lmstudio_hint: 'Qwen3.5-4B (GGUF Q4_K_M)', approx_size_gb: 3.1, label: 'Fast Everyday', note: 'Smooth CPU / iGPU chat & tool use (~3.1 GB RAM)' }
-      : { tag: 'qwen3.5:9b', alternate_tag: 'qwen3.5:4b', lmstudio_hint: 'Qwen3.5-9B (GGUF Q4_K_M)', approx_size_gb: 6.1, label: 'Fast Everyday', note: 'Balanced CPU / iGPU reasoning & agentic tools (~6.1 GB RAM)' };
-    deepCoding = tightCpu
-      ? { tag: 'qwen3.5:9b', alternate_tag: null, lmstudio_hint: 'Qwen3.5-9B (GGUF Q4_K_M)', approx_size_gb: 6.1, label: 'Deep / Coding (slower on CPU)', note: 'Heavier on CPU (~6.1 GB) — or connect OpenRouter Cloud' }
-      : { tag: 'gemma4:12b', alternate_tag: 'qwen3.5:4b', lmstudio_hint: 'Gemma4-12B (GGUF Q4_K_M)', approx_size_gb: 7.5, label: 'Deep / Coding (slower on CPU)', note: 'Deeper coding & vision (~7.5 GB on CPU)' };
-    swapWarning = 'No discrete CUDA/ROCm GPU detected — keep local models <= 6–8 GB on CPU, or connect OpenRouter Cloud for instant speed.';
-    pullChoices = [
-      { id: 'recommended', badge: '★ Recommended · Smooth CPU / Integrated-GPU Fit', tag: fastEveryday.tag, alternate_tag: fastEveryday.alternate_tag, alternate_size_gb: tightCpu ? 4.3 : 3.1, mlx_hint: fastEveryday.lmstudio_hint, approx_size_gb: fastEveryday.approx_size_gb, primary: true, optional_heavy: false, note: `CPU / integrated-GPU inference (~${fastEveryday.approx_size_gb} GB RAM) — no discrete CUDA/ROCm GPU detected; connect OpenRouter Cloud anytime for instant frontier speed` },
-      { id: 'optional_heavy', badge: 'Optional Heavy · Slower Without Discrete GPU', tag: deepCoding.tag, alternate_tag: null, mlx_hint: deepCoding.lmstudio_hint, approx_size_gb: deepCoding.approx_size_gb, primary: false, optional_heavy: true, note: `Optional heavier model (~${deepCoding.approx_size_gb} GB) — runs slower on CPU-only machines; test & use only when needed` },
-    ];
-  } else {
-    const budgetGib = isAppleSilicon ? totalRamGib : gpuVramGib;
-    const memDesc = isAppleSilicon ? `${totalRamGbRounded} GB Unified Memory` : `${gpuVramGbRounded} GB ${gpuProbe.backend === 'cuda' ? 'CUDA' : 'GPU'} VRAM (${totalRamGbRounded} GB RAM)`;
-    if (budgetGib < (isAppleSilicon ? 12 : 7.5) || (!isAppleSilicon && totalRamGib < 11.5 && budgetGib < 11.5)) {
-      tierId = 'under_12gb';
-      tierLabel = `< 12 GB Tier (${memDesc})`;
-      fastEveryday = { tag: 'qwen3.5:4b', alternate_tag: 'gemma4:e2b', lmstudio_hint: 'Qwen3.5-4B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 3.1, label: 'Fast Everyday', note: 'Responsive everyday chat & tool use (~3.1 GB)' };
-      deepCoding = { tag: 'qwen3.5:9b', alternate_tag: null, lmstudio_hint: 'Qwen3.5-9B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 6.1, label: 'Deep / Coding (slower)', note: 'Tight VRAM/RAM fit (~6.1 GB) — close heavy apps while running' };
-      swapWarning = 'Tight memory tier: stick to <= 4.5 GB quantized weights to avoid swap or PCIe spillover slowdowns.';
-      pullChoices = [
-        { id: 'recommended', badge: '★ Recommended · Smooth & Zero-Lag Fit', tag: 'qwen3.5:4b', alternate_tag: 'gemma4:e2b', alternate_size_gb: 4.3, mlx_hint: 'Qwen3.5-4B (MLX 4-bit)', approx_size_gb: 3.1, primary: true, optional_heavy: false, note: '100% GPU-resident (~3.1 GB) — crisp Qwen 3.5 tool-calling & chat with zero swap or machine lag' },
-        { id: 'optional_heavy', badge: 'Optional Heavy · May Spill or Lag', tag: 'qwen3.5:9b', alternate_tag: null, mlx_hint: 'Qwen3.5-9B (MLX 4-bit)', approx_size_gb: 6.1, primary: false, optional_heavy: true, note: 'Optional heavier model (~6.1 GB) — close heavy apps first; could spill/swap and slow multitasking' },
-      ];
-    } else if (budgetGib < (isAppleSilicon ? 20 : 11.5)) {
-      tierId = '12_to_20gb';
-      tierLabel = `12–20 GB Tier (${memDesc})`;
-      fastEveryday = { tag: 'qwen3.5:9b', alternate_tag: null, lmstudio_hint: 'Qwen3.5-9B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 6.1, label: 'Fast Everyday', note: 'Fast everyday reasoning & agentic tools (~6.1 GB)' };
-      deepCoding = { tag: 'gemma4:12b', alternate_tag: 'devstral-small-2:24b', lmstudio_hint: 'Gemma4-12B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 7.5, label: 'Deep / Coding', note: 'Gemma 4 12B coding, tools & vision (~7.5 GB)' };
-      swapWarning = isAppleSilicon
-        ? 'Keep local weights <= 10 GB on 16 GB Unified Memory so OS + KV context stay out of swap.'
-        : `Sized to stay 100% inside your ${gpuVramGbRounded} GB GPU VRAM without spilling onto slower system RAM.`;
-      pullChoices = [
-        { id: 'recommended', badge: '★ Recommended · Fast & Balanced Reasoning (Zero Lag)', tag: 'qwen3.5:9b', alternate_tag: null, mlx_hint: 'Qwen3.5-9B (MLX 4-bit)', approx_size_gb: 6.1, primary: true, optional_heavy: false, note: `100% GPU-resident (~6.1 GB weights) — fast daily reasoning, coding & multi-tool use inside ${memDesc}` },
-        { id: 'optional_heavy', badge: 'Optional Heavy · Gemma 4 12B Coding & Vision', tag: 'gemma4:12b', alternate_tag: null, mlx_hint: 'Gemma4-12B (MLX 4-bit)', approx_size_gb: 7.5, primary: false, optional_heavy: true, note: 'Optional heavier 12B model (~7.5 GB) — tighter VRAM margin when heavy apps are open; test & use on demand' },
-      ];
-    } else if (budgetGib < (isAppleSilicon ? 30 : 19.5)) {
-      tierId = '20_to_30gb';
-      tierLabel = `20–30 GB Tier (${memDesc})`;
-      fastEveryday = { tag: 'qwen3.5:9b', alternate_tag: 'gemma4:12b', lmstudio_hint: 'Qwen3.5-9B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 6.1, label: 'Fast Everyday', note: 'Instantaneous everyday chat & multi-tool execution (~6.1 GB)' };
-      deepCoding = { tag: 'gpt-oss:20b', alternate_tag: 'devstral-small-2:24b', lmstudio_hint: 'gpt-oss-20b (~12.9 GB) or Devstral-Small-2 24B (~14.1 GB)', approx_size_gb: 12.9, label: 'Deep / Coding', note: 'gpt-oss:20b (~12.9 GB) or devstral-small-2:24b (~14.1 GB)' };
-      swapWarning = 'Avoid >= 20 GB model weights on 24 GB Unified / 16 GB VRAM — OS + KV cache require headroom to prevent swap/PCIe stalls.';
-      pullChoices = [
-        { id: 'recommended', badge: '★ Recommended · Fast & Balanced Reasoning (Zero Lag)', tag: 'qwen3.5:9b', alternate_tag: null, mlx_hint: 'Qwen3.5-9B (MLX 4-bit)', approx_size_gb: 6.1, primary: true, optional_heavy: false, note: `100% GPU-resident (~7.4 GB VRAM) — <1.5s prefill, crisp reasoning & agentic tools, leaves ${isAppleSilicon ? `${Math.max(12, totalRamGbRounded - 8)}+ GB` : 'ample VRAM'} free so your ${isAppleSilicon ? 'Mac' : 'GPU'} never lags` },
-        { id: 'optional_heavy', badge: 'Optional Heavy · Extra Depth (May Slow Multitasking)', tag: 'gpt-oss:20b', alternate_tag: 'gemma4:12b', alternate_size_gb: 7.5, mlx_hint: 'gpt-oss-20b / Gemma4-12B (MLX 4-bit)', approx_size_gb: 12.9, primary: false, optional_heavy: true, note: 'Optional heavier models (~7.5–13 GB) — could feel slower or cause system lag when browsers/IDEs are open; test & use only when you need extra depth' },
-      ];
-    } else if (budgetGib < (isAppleSilicon ? 56 : 42)) {
-      tierId = '30gb_plus';
-      tierLabel = `30–56 GB Tier (${memDesc})`;
-      const discrete24 = !isAppleSilicon && budgetGib >= 19.5;
-      fastEveryday = discrete24
-        ? { tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:9b', lmstudio_hint: 'Qwen3.8-27B (~16.5 GB) or Qwen3.5-9B (~6.1 GB)', approx_size_gb: 16.5, label: 'Fast Everyday (100% GPU VRAM)', note: 'Qwen 3.8 27B (~16.5 GB) fits 100% inside 24+ GB discrete GPU VRAM' }
-        : { tag: 'qwen3.5:9b', alternate_tag: 'gemma4:12b', lmstudio_hint: 'Qwen3.5-9B (~6.1 GB) or Gemma4-12B (~7.5 GB)', approx_size_gb: 6.1, label: 'Fast Everyday', note: 'qwen3.5:9b (~6.1 GB) or gemma4:12b (~7.5 GB) for instant zero-lag work' };
-      deepCoding = { tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:35b', lmstudio_hint: 'Qwen3.8-27B (~16.5 GB) or Qwen3.5-35B (~20.6 GB)', approx_size_gb: 16.5, label: 'Deep / Coding', note: 'Qwen 3.8 27B (~16.5 GB) or Qwen 3.5 35B (~20.6 GB)' };
-      pullChoices = discrete24
-        ? [
-            { id: 'recommended', badge: '★ Recommended · Qwen 3.8 27B (100% GPU VRAM)', tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:9b', alternate_size_gb: 6.1, mlx_hint: 'Qwen3.8-27B (GGUF Q4_K_M)', approx_size_gb: 16.5, primary: true, optional_heavy: false, note: `100% GPU-resident inside ${memDesc} (~16.5 GB weights) — deep coding & multi-tool accuracy at full discrete GPU speed` },
-            { id: 'optional_heavy', badge: 'Optional Heavy · Qwen 3.5 35B (Tighter VRAM Fit)', tag: 'qwen3.5:35b', alternate_tag: 'devstral-small-2:24b', alternate_size_gb: 14.1, mlx_hint: 'Qwen3.5-35B (GGUF Q4_K_M)', approx_size_gb: 20.6, primary: false, optional_heavy: true, note: 'Optional 35B weights (~20.6 GB) — uses nearly all 24 GB VRAM; switch on demand for heavy synthesis' },
-          ]
-        : [
-            { id: 'recommended', badge: '★ Recommended · Fast & Balanced Reasoning (Zero Lag)', tag: 'qwen3.5:9b', alternate_tag: 'gemma4:12b', alternate_size_gb: 7.5, mlx_hint: 'Qwen3.5-9B (MLX 4-bit)', approx_size_gb: 6.1, primary: true, optional_heavy: false, note: '100% GPU-resident (~7.4 GB VRAM) — instant prefill, strong daily reasoning & coding tools, zero machine lag' },
-            { id: 'optional_heavy', badge: 'Optional Heavy · Qwen 3.8 27B Coding & Agentic (On Demand)', tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:35b', alternate_size_gb: 20.6, mlx_hint: 'Qwen3.8-27B (MLX 4-bit)', approx_size_gb: 16.5, primary: false, optional_heavy: true, note: 'Optional heavier 27B–35B models (~16.5–20.6 GB) — can use ~20 GB VRAM while IDEs/browsers are open; switch on demand' },
-          ];
-    } else {
-      tierId = '60gb_plus';
-      tierLabel = `64 GB+ Workstation Tier (${memDesc})`;
-      fastEveryday = { tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:9b', lmstudio_hint: 'Qwen3.8-27B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 16.5, label: 'Fast Everyday Flagship', note: 'Qwen 3.8 27B (~16.5 GB) — zero lag with 40+ GB headroom remaining' };
-      deepCoding = { tag: 'qwen4:35b-a3b', alternate_tag: 'qwen3.5:35b', lmstudio_hint: 'Qwen4-35B-A3B MoE (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 34.4, label: 'Deep / Coding MoE Flagship', note: 'Qwen 4 35B-A3B fast 3B-active MoE (~34.4 GB)' };
-      pullChoices = [
-        { id: 'recommended', badge: '★ Recommended · Qwen 3.8 27B Flagship (Zero Lag)', tag: 'qwen3.8:27b', alternate_tag: 'qwen3.5:9b', alternate_size_gb: 6.1, mlx_hint: 'Qwen3.8-27B (MLX 4-bit)', approx_size_gb: 16.5, primary: true, optional_heavy: false, note: `100% GPU-resident (~16.5 GB inside ${memDesc}) — flagship local coding & multi-step tool reliability with zero machine lag` },
-        { id: 'optional_heavy', badge: 'Optional Heavy · Qwen 4 35B-A3B MoE (Max Local Brain)', tag: 'qwen4:35b-a3b', alternate_tag: 'qwen3.5:35b', alternate_size_gb: 20.6, mlx_hint: 'Qwen4-35B-A3B (MLX 4-bit)', approx_size_gb: 34.4, primary: false, optional_heavy: true, note: 'Optional Qwen 4 35B-A3B MoE (~34.4 GB) — frontier-class local MoE coding & reasoning for 64–128 GB+ rigs' },
-      ];
-    }
-  }
+  const { tierId, tierLabel, fastEveryday, deepCoding, swapWarning, pullChoices } = buildLegacyTierCompat(env);
+  const gear = resolveLocalGear(env);
 
   const lowDiskWarning = freeDiskGib !== null && freeDiskGib < fastEveryday.approx_size_gb + 2
     ? `Low free disk space (${freeDiskGib} GiB available) — free space or use an OpenRouter cloud key.`
@@ -272,6 +78,10 @@ export function buildHardwareSetupAdvice({
       gpu_model: gpuProbe.gpuModel,
       gpu_vram_bytes: gpuProbe.vramBytes,
       gpu_vram_gib: gpuVramGib,
+      usable_accelerator_bytes: env.usableAcceleratorBytes,
+      usable_accelerator_gib: env.usableAcceleratorGib,
+      memory_bandwidth_class: env.memoryBandwidthClass,
+      asymmetric_host_ram_tight: env.asymmetricHostRamTight,
       total_ram_bytes: ramBytes,
       total_ram_gib: totalRamGib,
       total_ram_gb: totalRamGbRounded,
@@ -279,6 +89,7 @@ export function buildHardwareSetupAdvice({
       free_disk_gib: freeDiskGib,
       summary: `${cleanCpu} · ${totalRamGbRounded} GB RAM${gpuSummaryBit}${freeDiskGib !== null ? ` · ${Math.round(freeDiskGib)} GB free disk` : ''}`,
     },
+    gear,
     tier_id: tierId,
     tier_label: tierLabel,
     recommendations: { fast_everyday: fastEveryday, deep_coding: deepCoding },
@@ -316,40 +127,6 @@ export function buildHardwareSetupAdvice({
       { id: 'scan_local', label: 'I installed it — Scan & Connect', endpoint: '/api/setup/scan-local' },
     ],
   };
-}
-
-function isEmbeddingModelId(id = '') {
-  return /(?:^|\/|[-_:])(?:embed|embedding|bge-|nomic-embed|mxbai-embed|snowflake-arctic-embed)/i.test(
-    String(id || ''),
-  );
-}
-
-async function probeOpenAiLoopbackModels(baseUrl, timeoutMs = 1400) {
-  const cleanUrl = String(baseUrl || '').trim().replace(/\/+$/, '');
-  if (!isLoopbackOpenAiUrl(cleanUrl)) {
-    return { reachable: false, url: cleanUrl, models: [], error: 'non_loopback_blocked' };
-  }
-  try {
-    const res = await fetch(`${cleanUrl}/models`, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      return { reachable: false, url: cleanUrl, models: [], error: `HTTP ${res.status}` };
-    }
-    const payload = await res.json().catch(() => ({}));
-    const rawList = Array.isArray(payload?.data)
-      ? payload.data
-      : Array.isArray(payload?.models)
-        ? payload.models
-        : [];
-    const models = rawList
-      .map((m) => String(m?.id || m?.name || '').trim())
-      .filter((id) => id.length > 0 && !isEmbeddingModelId(id));
-    return { reachable: true, url: cleanUrl, models, error: null };
-  } catch (err) {
-    return { reachable: false, url: cleanUrl, models: [], error: err?.message || 'unreachable' };
-  }
 }
 
 function expandWinEnvVars(rawPath, env = process.env) {
@@ -522,8 +299,20 @@ async function probeOllamaStatus(ollama, ollamaUrl, timeoutMs = 1400) {
   return { reachable: false, url: basePrimary, version: null, models: [], error: lastErr?.message || 'unreachable' };
 }
 
+export function readPersistedPreferredModelsDir(profileDir) {
+  if (!profileDir) return null;
+  try {
+    const locFile = path.join(profileDir, 'engines', 'ollama-location.json');
+    if (fs.existsSync(locFile)) {
+      const meta = JSON.parse(fs.readFileSync(locFile, 'utf8'));
+      if (typeof meta?.models_dir === 'string' && meta.models_dir.trim()) return meta.models_dir.trim();
+    }
+  } catch {}
+  return null;
+}
+
 export function detectInstalledLocalApps({ platform = process.platform, fsRootsOverride = null, profileDir = null, winDiscoveryOverride = null } = {}) {
-  const found = [], home = os.homedir();
+  const found = [], home = os.homedir(), persistedModelsDir = readPersistedPreferredModelsDir(profileDir);
   if (!fsRootsOverride?.applicationsDirs && profileDir) {
     let locMeta = null;
     try {
@@ -536,7 +325,7 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
     for (const mBin of managed) {
       try {
         if (fs.existsSync(mBin)) {
-          found.push({ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: mBin, cli_bin: mBin, managed: true, ...(locMeta?.models_dir ? { ollama_models_dir: locMeta.models_dir } : {}) });
+          found.push({ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: mBin, cli_bin: mBin, managed: true, ...(persistedModelsDir ? { ollama_models_dir: persistedModelsDir } : {}) });
           break;
         }
       } catch {}
@@ -551,7 +340,7 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
       if (fs.existsSync(olApp) && !found.some((a) => a.engine === 'ollama')) {
         const innerCli = path.join(olApp, 'Contents', 'Resources', 'ollama');
         const hasInner = (() => { try { return fs.existsSync(innerCli); } catch { return false; } })();
-        found.push({ engine: 'ollama', name: 'Ollama', path: olApp, ...(hasInner ? { cli_bin: innerCli } : {}) });
+        found.push({ engine: 'ollama', name: 'Ollama', path: olApp, ...(hasInner ? { cli_bin: innerCli } : {}), ...(persistedModelsDir ? { ollama_models_dir: persistedModelsDir } : {}) });
       }
     } catch {}
   }
@@ -562,7 +351,8 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
     for (const bin of binCandidates) {
       try {
         if (bin && checkExists(bin)) {
-          found.push({ engine: 'ollama', name: 'Ollama CLI', path: bin, cli_bin: bin, ...(winDisc?.ollamaModels ? { ollama_models_dir: winDisc.ollamaModels } : {}) });
+          const effModels = persistedModelsDir || winDisc?.ollamaModels || '';
+          found.push({ engine: 'ollama', name: 'Ollama CLI', path: bin, cli_bin: bin, ...(effModels ? { ollama_models_dir: effModels } : {}) });
           break;
         }
       } catch {}
@@ -581,7 +371,7 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
   return found;
 }
 
-export function startInstalledLocalEngine({ engine = '', installedApps = [], platform = process.platform, dryRun = false, extraEnv = null } = {}) {
+export function startInstalledLocalEngine({ engine = '', installedApps = [], platform = process.platform, dryRun = false, extraEnv = null, ollamaClient = null } = {}) {
   const cleanEngine = String(engine || '').trim().toLowerCase();
   const app = Array.isArray(installedApps) ? installedApps.find((a) => !cleanEngine || a.engine === cleanEngine) : null;
   if (!app) return { started: false, error: 'No matching installed local engine found on disk.' };
@@ -596,13 +386,60 @@ export function startInstalledLocalEngine({ engine = '', installedApps = [], pla
   }
   if (!bin) return { started: false, error: `Cannot auto-start ${app.name} on ${platform}.` };
   if (!dryRun) {
-    const childEnv = { ...process.env, ...(app.ollama_models_dir && !process.env.OLLAMA_MODELS ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
-    // On Windows, detached:false + windowsHide:true makes libuv pass CREATE_NO_WINDOW (0x08000000) instead of DETACHED_PROCESS so child GPU probes never flash console windows!
+    const tightWinHost = platform === 'win32' && os.totalmem() <= 10 * 1024 ** 3;
+    const tunedDefaults =
+      app.engine === 'ollama'
+        ? {
+            ...(!process.env.OLLAMA_FLASH_ATTENTION ? { OLLAMA_FLASH_ATTENTION: '1' } : {}),
+            ...(platform !== 'win32' && !process.env.OLLAMA_KV_CACHE_TYPE ? { OLLAMA_KV_CACHE_TYPE: 'q8_0' } : {}),
+            ...(!process.env.OLLAMA_NUM_PARALLEL ? { OLLAMA_NUM_PARALLEL: '1' } : {}),
+            ...(!process.env.OLLAMA_KEEP_ALIVE ? { OLLAMA_KEEP_ALIVE: tightWinHost ? '2m' : '15m' } : {}),
+          }
+        : {};
+    const childEnv = { ...process.env, ...tunedDefaults, ...(app.ollama_models_dir ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
     const child = spawn(bin, args, { shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });
     child.on('error', () => {});
     child.unref();
+    if (app.engine === 'ollama' && ollamaClient) ollamaClient._goblinManagedOllama = true;
   }
   return { started: true, engine: app.engine, name: app.name, command: bin, dry_run: Boolean(dryRun) };
+}
+
+export async function restartLocalOllamaWithModelsDir({ ollama, config = {}, modelsDir, installedApps = null, platform = process.platform, fsRootsOverride = null, dryRun = false } = {}) {
+  const cleanDir = typeof modelsDir === 'string' ? modelsDir.trim() : '';
+  if (!cleanDir) return { restarted: false, reason: 'missing_models_dir' };
+  if (dryRun || platform !== process.platform) return { restarted: false, dry_run: Boolean(dryRun), models_dir: cleanDir };
+  let isDefaultPort = false;
+  try { isDefaultPort = (new URL(config.ollamaUrl || 'http://127.0.0.1:11434').port || '11434') === '11434'; } catch {}
+  if (!isDefaultPort) return { restarted: false, reason: 'custom_port', models_dir: cleanDir };
+  const apps = Array.isArray(installedApps) ? installedApps : detectInstalledLocalApps({ platform, fsRootsOverride, profileDir: config.profileDir || null });
+  if (!apps.some((a) => a.engine === 'ollama')) return { restarted: false, reason: 'no_installed_binary', models_dir: cleanDir };
+  try { fs.mkdirSync(cleanDir, { recursive: true }); } catch {}
+  try {
+    if (platform === 'win32') {
+      execFileSync('taskkill.exe', ['/IM', 'ollama app.exe', '/IM', 'ollama.exe', '/IM', 'llama-server.exe', '/T', '/F'], { stdio: 'ignore', timeout: 4000, windowsHide: true });
+    } else {
+      try { execFileSync('pkill', ['-x', 'ollama'], { stdio: 'ignore', timeout: 3000 }); } catch {}
+      if (platform === 'darwin') { try { execFileSync('killall', ['Ollama'], { stdio: 'ignore', timeout: 3000 }); } catch {} }
+    }
+  } catch {}
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 180));
+    const down = await probeOllamaStatus(ollama, config.ollamaUrl, 450);
+    if (!down.reachable) break;
+  }
+  const launched = startInstalledLocalEngine({ engine: 'ollama', installedApps: apps, platform, extraEnv: { OLLAMA_MODELS: cleanDir }, ollamaClient: ollama });
+  if (!launched.started) return { restarted: false, reason: 'start_failed', models_dir: cleanDir };
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const up = await probeOllamaStatus(ollama, config.ollamaUrl, 750);
+    if (up.reachable) {
+      config.ollamaUrl = up.url;
+      config._activeOllamaModelsDir = cleanDir;
+      return { restarted: true, url: up.url, models_dir: cleanDir };
+    }
+  }
+  return { restarted: false, reason: 'restart_timeout', models_dir: cleanDir };
 }
 
 const _engineBootstrapByProfile = new Map();
@@ -642,27 +479,304 @@ async function streamDownloadToFile({ url, destPath, label, fetchImpl = globalTh
   }
 }
 
-export function pickBestWindowsStorageDrive({ systemDrive = process.env.SystemDrive || 'C:', minSystemFreeBytes = 16 * 1024 ** 3, minAltFreeBytes = 20 * 1024 ** 3, listDrives = null, readFreeBytes = readFreeDiskBytesSafe } = {}) {
+let _winDriveMediaCache = { at: 0, map: null };
+
+export const SLOW_HDD_MODEL_WARNING_CORE =
+  'Spinning HDD selected — model cold loads take ~60–115s vs ~14s on SSD. Switch to SSD for 5× faster startup.';
+
+export function probeWindowsDriveMediaTypes({ refresh = false } = {}) {
+  if (process.platform !== 'win32') return {};
+  const now = Date.now();
+  if (!refresh && _winDriveMediaCache.map && now - _winDriveMediaCache.at < 30_000) {
+    return { ..._winDriveMediaCache.map };
+  }
+  try {
+    const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+    const ps = path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const cmd = '$m=@{}; Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { $m[[string]$_.DeviceId] = $_.MediaType }; Get-Partition -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { $t = $m[[string]$_.DiskNumber]; if ($t) { "$($_.DriveLetter):=$t" } }';
+    const out = execFileSync(fs.existsSync(ps) ? ps : 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3500, windowsHide: true });
+    const map = {};
+    for (const line of String(out || '').split(/\r?\n/)) {
+      const m = line.trim().match(/^([A-Za-z]):=(.+)$/);
+      if (m) map[`${m[1].toUpperCase()}:`] = m[2].trim().toUpperCase();
+    }
+    _winDriveMediaCache = { at: now, map };
+    return { ...map };
+  } catch {
+    return {};
+  }
+}
+
+function normalizeStorageMediaType(raw) {
+  const u = String(raw || '').trim().toUpperCase();
+  if (u === 'NVME') return 'NVMe';
+  if (u === 'SSD' || u === 'SCM') return 'SSD';
+  if (u === 'HDD') return 'HDD';
+  return 'Unknown';
+}
+
+function resolveCurrentConfiguredModelsDir({ platform = process.platform, env = process.env, profileDir = null, activeModelsDir = undefined, liveWinRegistry = false } = {}) {
+  if (typeof activeModelsDir === 'string' && activeModelsDir.trim()) return activeModelsDir.trim();
+  if (profileDir) {
+    try {
+      const locFile = path.join(profileDir, 'engines', 'ollama-location.json');
+      if (fs.existsSync(locFile)) {
+        const meta = JSON.parse(fs.readFileSync(locFile, 'utf8'));
+        if (typeof meta?.models_dir === 'string' && meta.models_dir.trim()) return meta.models_dir.trim();
+      }
+    } catch {}
+  }
+  if (typeof env?.OLLAMA_MODELS === 'string' && env.OLLAMA_MODELS.trim()) return env.OLLAMA_MODELS.trim();
+  if (platform === 'win32' && liveWinRegistry && process.platform === 'win32') {
+    const regModels = parseWindowsOllamaRegistryValues({ envOutputs: getCachedWindowsRegistrySnapshot().eOuts }).ollamaModels;
+    if (regModels) return regModels;
+  }
+  return platform === 'win32'
+    ? path.win32.join(env?.USERPROFILE || os.homedir(), '.ollama', 'models')
+    : path.posix.join(env?.HOME || os.homedir(), '.ollama', 'models');
+}
+
+export function listAvailableModelStorageDrives({
+  platform = process.platform,
+  env = process.env,
+  profileDir = null,
+  activeModelsDir = undefined,
+  listDrives = null,
+  driveMediaTypes = null,
+  readFreeBytes = readFreeDiskBytesSafe,
+  posixMounts = null,
+  minRecommendedFreeBytes = 10 * 1024 ** 3,
+} = {}) {
+  const currentModelsDir = resolveCurrentConfiguredModelsDir({
+    platform,
+    env,
+    profileDir,
+    activeModelsDir,
+    liveWinRegistry: listDrives === null && driveMediaTypes === null,
+  });
+  const entries = [];
+  if (platform === 'win32') {
+    const letters = Array.isArray(listDrives)
+      ? listDrives.map((d) => `${String(d).replace(/[\\/:]+$/, '').toUpperCase()}:`).filter((d) => /^[A-Z]:$/.test(d))
+      : Array.from({ length: 24 }, (_, i) => `${String.fromCharCode(67 + i)}:`).filter((d) => {
+          try { return fs.existsSync(`${d}\\`); } catch { return false; }
+        });
+    const rawMedia = driveMediaTypes && typeof driveMediaTypes === 'object'
+      ? Object.fromEntries(Object.entries(driveMediaTypes).map(([k, v]) => [`${String(k).replace(/[\\/:]+$/, '').toUpperCase()}:`, v]))
+      : listDrives === null ? probeWindowsDriveMediaTypes() : {};
+    const curDrive = /^[A-Za-z]:/.test(currentModelsDir) ? `${currentModelsDir[0].toUpperCase()}:` : '';
+    for (const d of letters) {
+      const rootPath = `${d}\\`;
+      const rawFree = readFreeBytes(rootPath);
+      const freeBytes = typeof rawFree === 'number' && Number.isFinite(rawFree) && rawFree >= 0 ? rawFree : null;
+      const mediaType = normalizeStorageMediaType(rawMedia[d]);
+      const modelsDir = listDrives === null && d === curDrive && fs.existsSync(currentModelsDir) ? currentModelsDir : path.win32.join(rootPath, 'Ollama', 'models');
+      entries.push({
+        drive: d,
+        root_path: rootPath,
+        models_dir: modelsDir,
+        modelsDir,
+        free_bytes: freeBytes,
+        freeBytes,
+        free_gb: freeBytes !== null ? Math.max(0, Math.round(freeBytes / 1024 ** 3)) : null,
+        media_type: mediaType,
+        mediaType,
+        is_slow_hdd: mediaType === 'HDD',
+        is_active: d === curDrive,
+        recommended: false,
+        warning: null,
+        label: '',
+      });
+    }
+  } else {
+    const homeModels = path.posix.join(env?.HOME || os.homedir(), '.ollama', 'models');
+    const mounts = Array.isArray(posixMounts)
+      ? posixMounts
+      : (() => {
+          const out = [{ drive: '/', root_path: '/', models_dir: homeModels, media_type: platform === 'darwin' ? 'SSD' : 'SSD' }];
+          let rootDev = null;
+          try { rootDev = fs.statSync('/').dev; } catch {}
+          const scanRoots = platform === 'darwin' ? ['/Volumes'] : ['/mnt', '/media'];
+          for (const base of scanRoots) {
+            try {
+              if (!fs.existsSync(base)) continue;
+              for (const ent of fs.readdirSync(base, { withFileTypes: true })) {
+                if (!ent.name || ent.name.startsWith('.')) continue;
+                const full = path.posix.join(base, ent.name);
+                const lst = fs.lstatSync(full);
+                if (lst.isSymbolicLink() || !lst.isDirectory()) continue;
+                if (rootDev !== null && lst.dev === rootDev) continue;
+                out.push({ drive: full, root_path: full, models_dir: path.posix.join(full, 'Ollama', 'models'), media_type: 'Unknown' });
+              }
+            } catch {}
+          }
+          return out;
+        })();
+    let matchedMount = '/';
+    for (const m of mounts) {
+      const rp = String(m.root_path || m.drive || '/');
+      if (rp !== '/' && (currentModelsDir === rp || currentModelsDir.startsWith(`${rp}/`)) && rp.length > matchedMount.length) {
+        matchedMount = rp;
+      }
+    }
+    for (const m of mounts) {
+      const rootPath = String(m.root_path || m.drive || '/');
+      const rawFree = m.free_bytes !== undefined ? m.free_bytes : readFreeBytes(rootPath);
+      const freeBytes = typeof rawFree === 'number' && Number.isFinite(rawFree) && rawFree >= 0 ? rawFree : null;
+      const mediaType = normalizeStorageMediaType(m.media_type);
+      const modelsDir = m.models_dir || (rootPath === '/' ? homeModels : path.posix.join(rootPath, 'Ollama', 'models'));
+      entries.push({
+        drive: String(m.drive || rootPath),
+        root_path: rootPath,
+        models_dir: modelsDir,
+        modelsDir,
+        free_bytes: freeBytes,
+        freeBytes,
+        free_gb: freeBytes !== null ? Math.max(0, Math.round(freeBytes / 1024 ** 3)) : null,
+        media_type: mediaType,
+        mediaType,
+        is_slow_hdd: mediaType === 'HDD',
+        is_active: rootPath === matchedMount,
+        recommended: false,
+        warning: null,
+        label: '',
+      });
+    }
+  }
+
+  const speedRank = (mt) => (mt === 'NVMe' ? 3 : mt === 'SSD' ? 2 : mt === 'HDD' ? 0 : 1);
+  let best = null;
+  for (const pass of ['solid_state', 'any_non_hdd']) {
+    for (const d of entries) {
+      if (d.is_slow_hdd) continue;
+      if (pass === 'solid_state' && d.media_type !== 'NVMe' && d.media_type !== 'SSD') continue;
+      if (typeof d.free_bytes !== 'number' || d.free_bytes < minRecommendedFreeBytes) continue;
+      if (
+        !best ||
+        speedRank(d.media_type) > speedRank(best.media_type) ||
+        (speedRank(d.media_type) === speedRank(best.media_type) && d.free_bytes > best.free_bytes)
+      ) {
+        best = d;
+      }
+    }
+    if (best) break;
+  }
+  if (best) best.recommended = true;
+  const fastRef = best || entries.find((d) => !d.is_slow_hdd && (d.media_type === 'NVMe' || d.media_type === 'SSD')) || null;
+  for (const d of entries) {
+    if (d.is_slow_hdd) {
+      d.warning = fastRef
+        ? `${SLOW_HDD_MODEL_WARNING_CORE} (Recommended: ${fastRef.drive} ${fastRef.media_type})`
+        : SLOW_HDD_MODEL_WARNING_CORE;
+    }
+    const freeBit = d.free_gb !== null ? ` · ${d.free_gb} GB free` : '';
+    const tagBit = d.recommended ? ' ★ Recommended' : d.is_slow_hdd ? ' ⚠ Slow HDD' : '';
+    d.label = `${d.models_dir} · ${d.media_type}${freeBit}${tagBit}`;
+  }
+  return entries;
+}
+
+export function detectActiveModelsDriveWarning({ storageDrives = [], activeModelsDir = null, platform = process.platform } = {}) {
+  if (!Array.isArray(storageDrives) || storageDrives.length === 0) return null;
+  let hit = null;
+  const cleanTarget = typeof activeModelsDir === 'string' ? activeModelsDir.trim() : '';
+  if (cleanTarget) {
+    if (platform === 'win32' && /^[A-Za-z]:/.test(cleanTarget)) {
+      const letter = `${cleanTarget[0].toUpperCase()}:`;
+      hit = storageDrives.find((d) => String(d.drive).toUpperCase() === letter) || null;
+    } else {
+      let bestLen = -1;
+      for (const d of storageDrives) {
+        const rp = String(d.root_path || d.drive || '');
+        if ((rp === '/' && cleanTarget.startsWith('/')) || (rp && (cleanTarget === rp || cleanTarget.startsWith(`${rp}/`)))) {
+          if (rp.length > bestLen) { hit = d; bestLen = rp.length; }
+        }
+      }
+    }
+  }
+  if (!hit) hit = storageDrives.find((d) => d.is_active) || null;
+  if (!hit || !hit.is_slow_hdd) return null;
+  const fastSsd =
+    storageDrives.find((d) => d.recommended && !d.is_slow_hdd) ||
+    storageDrives.find((d) => !d.is_slow_hdd && (d.media_type === 'NVMe' || d.media_type === 'SSD')) ||
+    storageDrives.find((d) => !d.is_slow_hdd) ||
+    null;
+  const fasterHint = fastSsd ? ` Faster SSD available: ${fastSsd.drive} ${fastSsd.media_type} (${fastSsd.models_dir}).` : '';
+  return `${SLOW_HDD_MODEL_WARNING_CORE}${fasterHint}`;
+}
+
+export function validateRequestedModelsDir(rawModelsDir, { storageDrives = null, platform = process.platform, env = process.env, profileDir = null } = {}) {
+  const s = typeof rawModelsDir === 'string' ? rawModelsDir.trim() : '';
+  if (!s || s.length > 260 || /[\0\r\n]/.test(s) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(s) || s.startsWith('\\\\')) {
+    return { ok: false, error_code: 'invalid_models_dir', error: 'Invalid model storage directory path.' };
+  }
+  const drives = Array.isArray(storageDrives) ? storageDrives : listAvailableModelStorageDrives({ platform, env, profileDir });
+  if (platform === 'win32') {
+    const norm = path.win32.normalize(s).replace(/[\\/]+$/, '');
+    const exact = drives.find((d) => String(d.models_dir || '').toLowerCase() === norm.toLowerCase());
+    if (exact) return { ok: true, models_dir: exact.models_dir, drive_entry: exact };
+    const m = norm.match(/^([A-Za-z]:)\\(?:Ollama|VOOL-Engines|\.ollama)\\models$/i);
+    const byDrive = m ? drives.find((d) => String(d.drive).toUpperCase() === m[1].toUpperCase()) : null;
+    if (byDrive) return { ok: true, models_dir: norm, drive_entry: byDrive };
+    return { ok: false, error_code: 'invalid_models_dir', error: 'Selected Windows model storage drive is not mounted or allowed.' };
+  }
+  const norm = path.posix.normalize(s).replace(/\/+$/, '');
+  const exact = drives.find((d) => String(d.models_dir || '').replace(/\/+$/, '') === norm);
+  if (exact) return { ok: true, models_dir: exact.models_dir, drive_entry: exact };
+  return { ok: false, error_code: 'invalid_models_dir', error: 'Selected model storage directory is not an available mounted drive.' };
+}
+
+export function persistPreferredModelsDir(profileDir, modelsDir) {
+  if (!profileDir || !modelsDir) return;
+  try {
+    const enginesRoot = path.join(profileDir, 'engines');
+    fs.mkdirSync(enginesRoot, { recursive: true, mode: 0o700 });
+    const locFile = path.join(enginesRoot, 'ollama-location.json');
+    let prev = {};
+    if (fs.existsSync(locFile)) {
+      try { prev = JSON.parse(fs.readFileSync(locFile, 'utf8')) || {}; } catch { prev = {}; }
+    }
+    fs.writeFileSync(locFile, JSON.stringify({ ...prev, models_dir: modelsDir }), 'utf8');
+  } catch {}
+}
+
+export function pickBestWindowsStorageDrive({ systemDrive = process.env.SystemDrive || 'C:', minSystemFreeBytes = 16 * 1024 ** 3, minAltFreeBytes = 20 * 1024 ** 3, listDrives = null, readFreeBytes = readFreeDiskBytesSafe, driveMediaTypes = null } = {}) {
   const sysLetter = `${String(systemDrive || 'C:').replace(/[\\/:]+$/, '').toUpperCase()}:`;
   const sysFree = readFreeBytes(`${sysLetter}\\`);
-  if (sysFree === null || sysFree >= minSystemFreeBytes) return { useAltDrive: false, drive: sysLetter, freeBytes: sysFree, installDir: null, modelsDir: null };
+  const mediaMap = driveMediaTypes && typeof driveMediaTypes === 'object' ? driveMediaTypes : (listDrives === null ? probeWindowsDriveMediaTypes() : {});
+  const rankMedia = (d) => {
+    const raw = String(mediaMap[d] || '').toUpperCase();
+    if (raw === 'SSD' || raw === 'NVME' || raw === 'SCM') return 2;
+    if (raw === 'HDD') return 0;
+    return 1;
+  };
+  if (sysFree === null || sysFree >= minSystemFreeBytes) return { useAltDrive: false, drive: sysLetter, freeBytes: sysFree, mediaType: mediaMap[sysLetter] || null, installDir: null, modelsDir: null };
   const drives = Array.isArray(listDrives) ? listDrives : Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`).filter((d) => { try { return fs.existsSync(`${d}\\`); } catch { return false; } });
-  let bestDrive = null, bestFree = -1;
+  let bestDrive = null, bestRank = -1, bestFree = -1;
   for (const rawD of drives) {
     const d = `${String(rawD).replace(/[\\/:]+$/, '').toUpperCase()}:`;
     if (d === sysLetter) continue;
     const free = readFreeBytes(`${d}\\`);
-    if (typeof free === 'number' && free >= minAltFreeBytes && free > bestFree) { bestDrive = d; bestFree = free; }
+    if (typeof free !== 'number' || free < minAltFreeBytes) continue;
+    const r = rankMedia(d);
+    if (r > bestRank || (r === bestRank && free > bestFree)) { bestDrive = d; bestRank = r; bestFree = free; }
   }
-  if (!bestDrive) return { useAltDrive: false, drive: sysLetter, freeBytes: sysFree, installDir: null, modelsDir: null };
-  return { useAltDrive: true, drive: bestDrive, freeBytes: bestFree, installDir: path.win32.join(`${bestDrive}\\`, 'Ollama'), modelsDir: path.win32.join(`${bestDrive}\\`, 'Ollama', 'models') };
+  if (!bestDrive) return { useAltDrive: false, drive: sysLetter, freeBytes: sysFree, mediaType: mediaMap[sysLetter] || null, installDir: null, modelsDir: null };
+  return { useAltDrive: true, drive: bestDrive, freeBytes: bestFree, mediaType: mediaMap[bestDrive] || null, installDir: path.win32.join(`${bestDrive}\\`, 'Ollama'), modelsDir: path.win32.join(`${bestDrive}\\`, 'Ollama', 'models') };
 }
 
-export async function ensureLocalOllamaRunning({ ollama, config = {}, platform = process.platform, arch = process.arch, fsRootsOverride = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, downloadUrlsOverride = null, skipSignatureVerify = false } = {}) {
+export async function ensureLocalOllamaRunning({ ollama, config = {}, platform = process.platform, arch = process.arch, fsRootsOverride = null, modelsDir: requestedModelsDir = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, downloadUrlsOverride = null, skipSignatureVerify = false } = {}) {
+  const cleanModelsDir = typeof requestedModelsDir === 'string' && requestedModelsDir.trim() ? requestedModelsDir.trim() : null;
+  const profileDir = config.profileDir || path.join(os.tmpdir(), 'vool-engines');
+  if (cleanModelsDir) persistPreferredModelsDir(profileDir, cleanModelsDir);
   const initialProbe = await probeOllamaStatus(ollama, config.ollamaUrl, 1000);
   if (initialProbe.reachable) {
     if (config.ollamaUrl !== initialProbe.url) config.ollamaUrl = initialProbe.url;
-    return { ok: true, url: initialProbe.url, action: 'already_running' };
+    if (cleanModelsDir && config._activeOllamaModelsDir && config._activeOllamaModelsDir.toLowerCase() !== cleanModelsDir.toLowerCase()) {
+      const rst = await restartLocalOllamaWithModelsDir({ ollama, config, modelsDir: cleanModelsDir, platform, fsRootsOverride });
+      if (rst.restarted) return { ok: true, url: rst.url, action: 'restarted_for_models_dir', models_dir: cleanModelsDir };
+    }
+    return { ok: true, url: initialProbe.url, action: 'already_running', ...(cleanModelsDir ? { models_dir: cleanModelsDir } : {}) };
   }
   const pollUntilReachable = async (maxWaitMs = 9000) => {
     const deadline = Date.now() + maxWaitMs;
@@ -674,13 +788,13 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
     }
     return null;
   };
-  const profileDir = config.profileDir || path.join(os.tmpdir(), 'vool-engines');
+  const extraModelsEnv = cleanModelsDir ? { OLLAMA_MODELS: cleanModelsDir } : null;
   const installed = detectInstalledLocalApps({ platform, profileDir, fsRootsOverride });
   if (installed.some((a) => a.engine === 'ollama')) {
     onProgress?.({ status: 'Step 1/2 · Starting local GPU engine…', completed: null, total: null, percent: 3 });
-    startInstalledLocalEngine({ engine: 'ollama', installedApps: installed, platform });
+    startInstalledLocalEngine({ engine: 'ollama', installedApps: installed, platform, extraEnv: extraModelsEnv, ollamaClient: ollama });
     const started = await pollUntilReachable(9000);
-    if (started) return { ok: true, url: started.url, action: 'started_installed' };
+    if (started) return { ok: true, url: started.url, action: 'started_installed', ...(cleanModelsDir ? { models_dir: cleanModelsDir } : {}) };
   }
   const lockKey = `${platform}:${profileDir}`;
   if (_engineBootstrapByProfile.has(lockKey)) return _engineBootstrapByProfile.get(lockKey);
@@ -703,14 +817,14 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
         try { execFileSync('/usr/bin/codesign', ['-v', binPath], { stdio: 'ignore', timeout: 15_000 }); }
         catch { fs.rmSync(engineDir, { recursive: true, force: true }); throw new Error('macOS code-signature verification failed on downloaded Ollama binary.'); }
       }
-      startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'darwin' });
+      startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'darwin', extraEnv: extraModelsEnv, ollamaClient: ollama });
     } else if (platform === 'win32') {
       const winSlug = arch === 'arm64' ? 'arm64' : 'amd64';
       const zipName = `ollama-windows-${winSlug}.zip`;
       const zipUrl = downloadUrlsOverride?.win32 || `https://ollama.com/download/${zipName}`;
       const drivePlan = pickBestWindowsStorageDrive();
       const targetDir = drivePlan.useAltDrive ? path.win32.join(`${drivePlan.drive}\\`, 'VOOL-Engines', 'ollama') : engineDir;
-      const modelsDir = drivePlan.useAltDrive ? path.win32.join(`${drivePlan.drive}\\`, 'VOOL-Engines', 'models') : null;
+      const modelsDir = cleanModelsDir || (drivePlan.useAltDrive ? path.win32.join(`${drivePlan.drive}\\`, 'VOOL-Engines', 'models') : null);
       fs.mkdirSync(targetDir, { recursive: true });
       const partZip = path.join(targetDir, `.ollama-win-${process.pid}.zip.part`);
       const dlRes = await streamDownloadToFile({ url: zipUrl, destPath: partZip, label: 'Step 1/2 · Downloading local GPU engine', fetchImpl, allowInsecureTestUrl: allowLoopback, signal, onProgress });
@@ -761,6 +875,8 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
         engine: 'ollama',
         installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath, ...(modelsDir ? { ollama_models_dir: modelsDir } : {}) }],
         platform: 'win32',
+        extraEnv: modelsDir ? { OLLAMA_MODELS: modelsDir } : null,
+        ollamaClient: ollama,
       });
     } else if (platform === 'linux') {
       const archSlug = arch === 'arm64' ? 'arm64' : 'amd64';
@@ -775,14 +891,15 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       const binPath = fs.existsSync(path.join(engineDir, 'bin', 'ollama')) ? path.join(engineDir, 'bin', 'ollama') : path.join(engineDir, 'ollama');
       if (!fs.existsSync(binPath)) throw new Error('Extracted Linux engine archive did not contain ollama binary.');
       fs.chmodSync(binPath, 0o755);
-      startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'linux' });
+      startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'linux', extraEnv: extraModelsEnv, ollamaClient: ollama });
     } else {
       throw new Error(`Automatic local engine bootstrap is not supported on ${platform}.`);
     }
     onProgress?.({ status: 'Step 1/2 · Starting local GPU engine…', completed: null, total: null, percent: 99 });
-    const readyProbe = await pollUntilReachable(12_000);
-    if (!readyProbe) throw new Error('Local Ollama engine installed, but :11434 did not respond within 12s — click Scan & Connect Local Engine.');
-    return { ok: true, url: readyProbe.url, action: 'bootstrapped' };
+    const bootWaitMs = platform === 'win32' ? 30_000 : 20_000;
+    const readyProbe = await pollUntilReachable(bootWaitMs);
+    if (!readyProbe) throw new Error(`Local Ollama engine installed, but :11434 did not respond within ${Math.round(bootWaitMs / 1000)}s — click Scan & Connect Local Engine.`);
+    return { ok: true, url: readyProbe.url, action: 'bootstrapped', ...(cleanModelsDir ? { models_dir: cleanModelsDir } : {}) };
   })();
 
   _engineBootstrapByProfile.set(lockKey, runBootstrap);
@@ -829,21 +946,49 @@ function pickPreferredReadyModel(models = [], advice = null) {
  * Deterministic multi-engine local scanner (`0` LLM calls).
  * Only touches `~/Downloads` / `~/Desktop` when `includeDownloads === true`.
  */
-export async function scanLocalSetup({ ollama, config = {}, settings = {}, includeDownloads = false, hardwareOverride = null, fsRootsOverride = null, timeoutMs = 1400 } = {}) {
+export async function scanLocalSetup({ ollama, config = {}, settings = {}, includeDownloads = false, explicitScan = false, hardwareOverride = null, fsRootsOverride = null, storageDrivesOverride = null, timeoutMs = 1400 } = {}) {
   const startedAtMs = Date.now(), hardTimeoutMs = Math.max(400, Math.min(2500, Number(timeoutMs) || 1400));
   const advice = buildHardwareSetupAdvice(hardwareOverride || {});
   const ollamaUrl = config.ollamaUrl || 'http://127.0.0.1:11434';
   const lmStudioUrl = String((config.localOpenAiBaseUrlOverride ? config.localOpenAiBaseUrl : settings?.local_openai_base_url || config.localOpenAiBaseUrl) || 'http://127.0.0.1:1234/v1').replace(/\/+$/, '');
-  const llamaCppUrl = String(config.llamaCppBaseUrl || 'http://127.0.0.1:8080/v1').replace(/\/+$/, '');
+  const isExplicitScan = Boolean(includeDownloads || explicitScan);
 
-  const [ollamaProbe, lmStudioProbe, llamaCppProbe] = await Promise.all([
+  const [ollamaProbe, openAiDiscovery] = await Promise.all([
     probeOllamaStatus(ollama, ollamaUrl, hardTimeoutMs),
-    probeOpenAiLoopbackModels(lmStudioUrl, hardTimeoutMs),
-    llamaCppUrl.toLowerCase() !== lmStudioUrl.toLowerCase()
-      ? probeOpenAiLoopbackModels(llamaCppUrl, hardTimeoutMs)
-      : Promise.resolve({ reachable: false, url: llamaCppUrl, models: [], error: 'same_as_primary' }),
+    discoverLocalOpenAiServers({
+      lmStudioUrl,
+      explicitLlamaCppUrl: config.llamaCppBaseUrl || null,
+      explicitScan: isExplicitScan,
+      platform: advice.hardware.platform,
+      arch: advice.hardware.arch,
+      timeoutMs: hardTimeoutMs,
+    }),
   ]);
+  const { lmStudioProbe, llamaCppProbe, extraReachable } = openAiDiscovery;
   const installedApps = detectInstalledLocalApps({ platform: advice.hardware.platform, fsRootsOverride, profileDir: config.profileDir || null });
+  const persistedModelsDir = readPersistedPreferredModelsDir(config.profileDir || null);
+  const detectedModelsDir =
+    fsRootsOverride?.storageDrivesOpts?.activeModelsDir ||
+    persistedModelsDir ||
+    installedApps.find((a) => a.ollama_models_dir)?.ollama_models_dir ||
+    undefined;
+  const storageDrives = Array.isArray(storageDrivesOverride)
+    ? storageDrivesOverride.map((d) => ({
+        ...d,
+        ...(detectedModelsDir ? { is_active: String(d.models_dir || '').toLowerCase() === String(detectedModelsDir).toLowerCase() } : {}),
+      }))
+    : listAvailableModelStorageDrives({
+        platform: advice.hardware.platform,
+        profileDir: config.profileDir || null,
+        activeModelsDir: detectedModelsDir,
+        ...(fsRootsOverride?.storageDrivesOpts || {}),
+      });
+  const activeModelsDir = detectedModelsDir || storageDrives.find((d) => d.is_active)?.models_dir || null;
+  const activeModelsDriveWarning = detectActiveModelsDriveWarning({
+    storageDrives,
+    activeModelsDir,
+    platform: advice.hardware.platform,
+  });
   const downloadsResult = includeDownloads ? scanInstallerAndGgufFiles({ fsRootsOverride }) : { installers: [], ggufFiles: [] };
 
   let readyProvider = null, readyModel = null, readyBaseUrl = null, readyEngineLabel = null;
@@ -854,6 +999,8 @@ export async function scanLocalSetup({ ollama, config = {}, settings = {}, inclu
     readyEngineLabel = lmStudioProbe.url.includes(':1234') ? 'LM Studio Local Server' : 'Local OpenAI Server';
   } else if (llamaCppProbe.reachable && llamaCppProbe.models.length > 0) {
     readyProvider = 'local_openai'; readyModel = pickPreferredReadyModel(llamaCppProbe.models, advice); readyBaseUrl = llamaCppProbe.url; readyEngineLabel = 'llama.cpp Local Server';
+  } else if (extraReachable && extraReachable.models.length > 0) {
+    readyProvider = 'local_openai'; readyModel = pickPreferredReadyModel(extraReachable.models, advice); readyBaseUrl = extraReachable.url; readyEngineLabel = extraReachable.label || 'Local OpenAI Server';
   }
 
   const fastTag = advice.recommendations.fast_everyday.tag;
@@ -903,6 +1050,7 @@ export async function scanLocalSetup({ ollama, config = {}, settings = {}, inclu
     engines: { ollama: ollamaProbe, lmstudio: lmStudioProbe, llama_cpp: llamaCppProbe },
     installed_apps: installedApps, downloads_scanned: Boolean(includeDownloads),
     found_installers: downloadsResult.installers, found_gguf: downloadsResult.ggufFiles,
+    storage_drives: storageDrives, active_models_dir: activeModelsDir, active_models_drive_warning: activeModelsDriveWarning,
     advice, summary_message: summaryMessage,
   };
 }
