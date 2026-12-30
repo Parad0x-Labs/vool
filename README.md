@@ -16,7 +16,7 @@
 
 <p align="center">
   <strong>A clean-sheet, local-first AI workstation for Desktop &amp; Terminal (<code>vool</code>). Not another wrapper around an agent framework.</strong><br />
-  Apache-2.0 · <code>68.2K</code> shipped SLOC · <code>0</code> npm dependencies · Native Tauri v2 (<code>&lt;43 MiB</code>, <code>~115 MiB</code> RAM) · <code>$0</code> Offline Local Models + Sterile Cloud Escalation.
+  Apache-2.0 · <code>68.2K</code> shipped SLOC · <code>0</code> npm dependencies · Native Tauri v2 (<code>~91 MiB</code> Win / <code>~117 MiB</code> Mac installed incl. Node 22 PQ-TLS, <code>~115 MiB</code> RAM) · <code>$0</code> Offline Local Models + Sterile Cloud Escalation.
 </p>
 
 <p align="center">
@@ -68,7 +68,7 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 - **`68.2K` SLOC across the complete shipped product** — `48.0K` core engine (`68` modular Node.js 22 ESM files) + `19.2K` zero-build UI (`14` files) + `863` lines of Rust (`Tauri v2`) + `185` lines of CLI (`bin/vool`), excluding tests and build scripts.
 - **No Electron. Zero `npm` dependencies or `node_modules`.** Built directly on Node.js `>= 22.13.0` standard library modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:zlib`). Idles around `~90–120 MiB` RAM and emits `0` network packets on cold boot.
-- **Native Tauri v2 desktop shell + `vool` CLI** — `<43 MiB` installers for macOS, Windows, and Linux. Use the visual workbench on your desktop or run `vool` in any terminal or headless SSH session against the same local engine.
+- **Native Tauri v2 desktop shell + `vool` CLI** — `~91 MiB` Windows / `~117 MiB` macOS (`arm64`) installed (`23.6–42.9 MiB` installers; includes bundled Node 22 PQ-TLS runtime — VOOL's own shell + app is `<10 MiB`). Use the visual workbench on your desktop or run `vool` in any terminal or headless SSH session against the same local engine.
 - **Fully offline `$0` execution with local models** — probes Apple Metal / MLX, NVIDIA `CUDA`, AMD `ROCm`, and SSD speed in `<80 ms` to pick local models (`Ollama`, `LM Studio`, `llama.cpp`) that fit your hardware cleanly.
 - **Hybrid local/cloud execution with sterile cloud escalation (`VOOL Hybrid`)** — everyday tasks and private chats stay free on your local GPU; complex multi-file work escalates to cloud models automatically with **100% of your local memories (`KYU`) stripped** before leaving your machine.
 - **Smart model routing, persistent local memory, and `83.4%–97.2%` KV-cache hit rates** — run zero-key cloud via **`VOOL Spark`** (`$5` Starter · `$15` Pro · `$10` Burst · never-expiring `VOOL-GIFT-*` cards powering **`VOOL Mind`** with no 5-hour lockouts) or bring your own OpenRouter account at `0%` markup over hybrid Post-Quantum TLS.
@@ -106,7 +106,7 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 ## Install
 
-### 1. Native Desktop App (`<43 MiB`, Zero Terminal or Node Install Required)
+### 1. Native Desktop App (`~91 MiB` Win / `~117 MiB` Mac Installed · `23.6–42.9 MiB` Download, Zero Terminal or Node Install Required)
 
 Download, open, and run — no terminal setup or separate Node.js install required. Each **Tauri v2** bundle ships its own verified Node.js 22 runtime (`0` third-party dynamic libraries, hybrid Post-Quantum TLS enabled) and verifies 2-click updates via **Ed25519 + `SHA-256` + `SHA3-512`**, preserving all of your chats, local memories (`KYU`), skills, Vault backups, and OS Keychain secrets across upgrades.
 
