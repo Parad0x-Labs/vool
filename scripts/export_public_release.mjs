@@ -24,6 +24,7 @@ const PUBLIC_GIT_EMAIL = '240776969+Parad0x-Labs@users.noreply.github.com';
 const ALLOWED_ROOT_FILES = new Set([
   '.gitignore',
   '.gitleaks.toml',
+  'AGENTS.md',
   'CHANGELOG.md',
   'CONTRIBUTING.md',
   'FOR-AI-AGENTS.md',
@@ -31,6 +32,7 @@ const ALLOWED_ROOT_FILES = new Set([
   'README.md',
   'SECURITY.md',
   'TRADEMARKS.md',
+  'goblin.cmd',
   'goblin.sh',
   'package.json',
 ]);
@@ -61,7 +63,7 @@ function parseOutArg() {
   const idx = process.argv.indexOf('--out');
   if (idx !== -1 && process.argv[idx + 1]) return path.resolve(process.argv[idx + 1]);
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.3'}`);
+  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.4'}`);
 }
 
 export function pruneRemovedRemoteFiles(outDir, candidates = []) {

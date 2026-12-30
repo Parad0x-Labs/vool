@@ -987,20 +987,20 @@ mod acl_tests {
         let base = std::env::temp_dir().join(format!("vool_upd_acl_test_{}", std::process::id()));
         let upd = base.join("updates");
         let _ = std::fs::create_dir_all(&upd);
-        let exe = upd.join("VOOL_1.1.3_x64-setup.exe");
+        let exe = upd.join("VOOL_1.1.4_x64-setup.exe");
         std::fs::write(&exe, b"MZ-mock-nsis").unwrap();
         // Missing .verified.json -> rejected
         assert!(super::validate_pending_win_installer_path(&exe.to_string_lossy()).is_err());
         // With .verified.json -> accepted
-        let receipt = upd.join("VOOL_1.1.3_x64-setup.exe.verified.json");
+        let receipt = upd.join("VOOL_1.1.4_x64-setup.exe.verified.json");
         std::fs::write(&receipt, b"{\"sha256\":\"abc\"}").unwrap();
         assert!(super::validate_pending_win_installer_path(&exe.to_string_lossy()).is_ok());
         // Wrong folder / UNC -> rejected
-        let outside = base.join("VOOL_1.1.3_x64-setup.exe");
+        let outside = base.join("VOOL_1.1.4_x64-setup.exe");
         std::fs::write(&outside, b"MZ").unwrap();
-        std::fs::write(base.join("VOOL_1.1.3_x64-setup.exe.verified.json"), b"{}").unwrap();
+        std::fs::write(base.join("VOOL_1.1.4_x64-setup.exe.verified.json"), b"{}").unwrap();
         assert!(super::validate_pending_win_installer_path(&outside.to_string_lossy()).is_err());
-        assert!(super::validate_pending_win_installer_path(r"\\192.168.1.9\updates\VOOL_1.1.3_x64-setup.exe").is_err());
+        assert!(super::validate_pending_win_installer_path(r"\\192.168.1.9\updates\VOOL_1.1.4_x64-setup.exe").is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

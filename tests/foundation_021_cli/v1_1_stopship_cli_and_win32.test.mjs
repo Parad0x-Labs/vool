@@ -568,20 +568,20 @@ test('STOPSHIP-V112-KAS-WIN11: relative folder access rejected, VOOL install dir
     // 4. Windows 1-click in-place NSIS updater (/UPDATE /P /R + Tauri parent exit handoff outside KillOnCloseJob)
     const updDir = path.join(tmp, 'updates');
     fs.mkdirSync(updDir, { recursive: true });
-    const mockExe = path.join(updDir, 'VOOL_1.1.3_x64-setup.exe');
-    const exeBytes = Buffer.from('MZ-VOOL-1.1.3-NSIS-MOCK');
+    const mockExe = path.join(updDir, 'VOOL_1.1.4_x64-setup.exe');
+    const exeBytes = Buffer.from('MZ-VOOL-1.1.4-NSIS-MOCK');
     fs.writeFileSync(mockExe, exeBytes);
     const crypto = await import('node:crypto');
     const sha256 = crypto.createHash('sha256').update(exeBytes).digest('hex');
     const sha3_512 = crypto.createHash('sha3-512').update(exeBytes).digest('hex');
     fs.writeFileSync(
       `${mockExe}.verified.json`,
-      JSON.stringify({ version: '1.1.3', filename: 'VOOL_1.1.3_x64-setup.exe', sha256, sha3_512, size_bytes: exeBytes.length }),
+      JSON.stringify({ version: '1.1.4', filename: 'VOOL_1.1.4_x64-setup.exe', sha256, sha3_512, size_bytes: exeBytes.length }),
     );
     assert.deepEqual(WINDOWS_NSIS_INPLACE_UPDATE_ARGS, ['/UPDATE', '/P', '/R']);
     const dryWinUpd = installVerifiedWindowsUpdate({
       profileDir: tmp,
-      filename: 'VOOL_1.1.3_x64-setup.exe',
+      filename: 'VOOL_1.1.4_x64-setup.exe',
       dryRun: true,
       platform: 'win32',
       env: { GOBLIN_DESKTOP_SHELL: 'tauri-v2', GOBLIN_LAUNCH_INSTANCE_ID: 'inst_tauri_1234_999999' },
@@ -593,7 +593,7 @@ test('STOPSHIP-V112-KAS-WIN11: relative folder access rejected, VOOL install dir
     fs.writeFileSync(mockExe, Buffer.from('MZ-TAMPERED'));
     const tamperedUpd = installVerifiedWindowsUpdate({
       profileDir: tmp,
-      filename: 'VOOL_1.1.3_x64-setup.exe',
+      filename: 'VOOL_1.1.4_x64-setup.exe',
       dryRun: true,
       platform: 'win32',
     });
