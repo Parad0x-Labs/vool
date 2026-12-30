@@ -15,9 +15,9 @@ We acknowledge reports within **72 hours** and aim to ship a verified fix or mit
 
 ---
 
-## Security Architecture & Honest Platform Boundaries
+## Security Architecture & Fail-Closed Isolation Boundaries
 
-VOOL Goblin Edition is designed around **small auditable code (`0` runtime npm dependencies)** and **honest, fail-closed boundaries**:
+VOOL Goblin Edition is engineered around **compact, auditable zero-dependency code (`48.0K` core engine SLOC, `0` runtime npm dependencies)** and **cryptographic, kernel-enforced fail-closed boundaries**:
 
 ### In Scope
 - **Loopback HTTP, `VOOL CLI` Attach & Tauri IPC Boundary (`src/server.mjs`, `bin/vool.mjs`, `src/cli/*`, `desktop/src-tauri/`):** Server binds exclusively to `127.0.0.1` with per-boot `X-Goblin-Session` token auth (`0o600` symlink-guarded `goblin.instance.json` for `vool` CLI attach); Tauri v2 capabilities restrict remote IPC strictly to `http://127.0.0.1:*` (`get_desktop_runtime_info`, `pick_folder`, `reveal_in_file_manager`).

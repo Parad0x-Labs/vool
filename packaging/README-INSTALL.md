@@ -21,7 +21,7 @@ VOOL GOBLIN ships both **native self-contained desktop packages** (`.dmg` on mac
 3. Launch **`/Applications/VOOL.app`**. If no local models are installed yet, VOOL's **First-Boot Hardware Setup Advisor** automatically scans your RAM/VRAM and storage drives and offers 1-click model setup via Ollama, LM Studio, **VOOL Spark** (`VOOL Mind`), or OpenRouter.
 
 ### Windows 10/11 Native Desktop (`VOOL_1.1.0_x64-setup.exe`)
-1. Run **`VOOL_1.1.0_x64-setup.exe`** (`23.7 MiB` per-user NSIS installer — zero admin or Node install required; bundles Authenticode-signed Node `v22.24.0` with `X25519MLKEM768` PQ-TLS).
+1. Run **`VOOL_1.1.0_x64-setup.exe`** (`23.6 MiB` per-user NSIS installer — zero admin or Node install required; bundles Authenticode-signed Node `v22.24.0` with `X25519MLKEM768` PQ-TLS and registers `vool` CLI into User `Path`).
 2. Launch **VOOL** from the Start Menu or Desktop shortcut. VOOL automatically detects NVIDIA `CUDA` GPUs (`nvidia-smi.exe`), local Ollama / LM Studio servers, and stores API keys in **Windows Credential Manager (`vool-desktop`)**.
 
 ### Linux Native Desktop (`vool-goblin-desktop_1.1.0_arm64.deb` / `amd64.deb`)
