@@ -72,6 +72,13 @@ export function resolveOpenRouterCacheStrategy({ model = '', cacheMode = 'auto',
       : { mode: 'custom_endpoint_unverified', explicit_breakpoints: false, supports_implicit_prefix_cache: false };
   }
   if (/^google\/gemini/.test(m)) {
+    const lacksCacheControlParam =
+      Array.isArray(modelInfo?.supported_parameters) &&
+      modelInfo.supported_parameters.length > 0 &&
+      !modelInfo.supported_parameters.includes('cache_control');
+    if (/^google\/gemini-(?:4-|helium|nano-banana)/.test(m) || lacksCacheControlParam) {
+      return { mode: 'implicit_prefix_stable_order', explicit_breakpoints: false, supports_implicit_prefix_cache: true };
+    }
     return isVerifiedExplicitCacheEndpoint({ baseUrl, modelInfo })
       ? { mode: 'gemini_ephemeral_breakpoints', explicit_breakpoints: true, supports_implicit_prefix_cache: true }
       : { mode: 'custom_endpoint_unverified', explicit_breakpoints: false, supports_implicit_prefix_cache: false };
@@ -145,7 +152,7 @@ export function mapOpenRouterCatalogModels(rawList, { providerId = 'openrouter',
       pricing_cache_write_per_1m: isLocalOpenAi ? 0 : toPer1M(cacheWritePrice),
       digest: null, size_bytes: null,
       details: { format: isLocalOpenAi ? 'local_openai' : 'cloud_api', family: makerSlug, parameter_size: null, quantization_level: null, runner: localRunner },
-      capabilities: caps, context_length: effectiveCtx, context_length_verified: effectiveCtx !== null,
+      capabilities: caps, supported_parameters: supportedParams, context_length: effectiveCtx, context_length_verified: effectiveCtx !== null,
       is_embedding: isEmbedding, supports_tools: !isEmbedding && supportsTools,
       supports_thinking: isLocalOpenAi ? supportsThinking || /(?:qwen3|deepseek-r1|gpt-oss|qwq|r1)/i.test(id) : supportsThinking,
       supports_vision: supportsVision,

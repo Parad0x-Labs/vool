@@ -268,8 +268,10 @@ test('F019-31.1 (CACHE-01, CACHE-02, CACHE-03): Turn-1 Call-1 2-BP floor clearan
   }
   assert.equal(extractExplicitCacheMarkers(nonAnthropicStep3)[1].msgIndex, 4);
 
-  // 3. CACHE-03: Expanded implicit prefix families resolve to implicit_prefix_stable_order with 0 cache_control markers
+  // 3. CACHE-03: Expanded implicit prefix families (incl. Gemini 4 / Helium cc=false) resolve to implicit_prefix_stable_order with 0 cache_control markers
   for (const model of [
+    'google/gemini-helium',
+    'google/gemini-4-hydrogen',
     'cohere/command-a',
     'amazon/nova-pro-v1',
     'liquid/lfm-7b',

@@ -272,6 +272,7 @@ Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `conc
 
 - **Why Goblin spends `3×–12.5×` fewer tokens:** Per-chat tool gating sends `0` tool schemas when tools are toggled off, keeps disabled Skills/MCP schemas out of the prompt (`0` overhead), and preserves a byte-identical static prefix for high KV-cache reuse.
 - **Latest `v1.1.1` Wire Benchmark (`2026-12-30`, Post-Hermes PR `#179204`):** [Wire Benchmark: VOOL Goblin `v1.1.1` vs. Hermes `main` vs. OpenClaw `2026.12.24` →](docs/BENCHMARK-V1.1.1-VS-HERMES-MAIN-VS-OPENCLAW-2026-12-30.md)
+- **Gemini Helium Wire Benchmark (`2026-12-30`, `v1.1.3` Implicit Prefix Cache):** [Wire Benchmark: VOOL Goblin `v1.1.3` vs. Hermes `main` vs. OpenClaw `2026.12.24` on `google/gemini-helium` →](docs/BENCHMARK-V1.1.3-GEMINI-HELIUM-2026-12-30.md)
 - **Full methodology, Common-14 & Paired Common-Success breakdowns, and failure taxonomy:** [Phase B Competitive Benchmark Report →](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md)
 
 ---
