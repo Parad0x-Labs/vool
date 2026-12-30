@@ -62,6 +62,7 @@ To keep VOOL fast, auditable, and supply-chain safe, CI enforces five simple rul
 3. **Private Local Memory Boundary:** Never weaken `cloud_memory_policy: "exclude_all"`. Personal local memory must never egress to cloud providers unless explicitly permitted by the user's policy setting.
 4. **Fail-Closed Governance:** Never bypass approval cards, `workspace_sandbox` Seatbelt checks, or `host_unconfined` disclosures to make a feature "easier." Fix the owning module cleanly.
 5. **Static Prompt Prefix Parity (`F018-10`):** Dynamic per-turn context (such as Global Rules or volatile state) belongs in the volatile block so the static system/tool prefix stays byte-identical for KV-cache hits.
+6. **Real Behavioral `node:test` Coverage & `<= 400` LOC Modular Cap:** Every helper under `bin/` and `src/{cli,tools,cloud,local,routes}/` must stay `<= 400` lines, every `child_process` call must set `windowsHide: true`, and every PR must include real `node:test` runtime assertions (**zero** Python `.py` test scripts, **zero** `fs.readFileSync('src/...')` regex source-greps masquerading as tests, and **zero** hollow mocks — see [AGENTS.md](AGENTS.md)).
 
 ---
 
