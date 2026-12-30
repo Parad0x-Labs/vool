@@ -20,9 +20,9 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-release.svg" height="28" alt="Download latest VOOL Goblin release for macOS, Windows, and Linux" /></a>
-  <a href="https://github.com/Parad0x-Labs/vool/stargazers"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-stars.svg" height="28" alt="Star Parad0x-Labs/vool on GitHub" /></a>
-  <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-downloads.svg" height="28" alt="VOOL total downloads" /></a><br />
+  <a href="#install"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/badges/assets/badges/badge-release.svg" height="28" alt="Download latest VOOL Goblin release for macOS, Windows, and Linux" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/stargazers"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/badges/assets/badges/badge-stars.svg" height="28" alt="Star Parad0x-Labs/vool on GitHub" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/badges/assets/badges/badge-downloads.svg" height="28" alt="VOOL total downloads" /></a><br />
   <a href="docs/ARCHITECTURE.md"><img src="docs/assets/badge-zero-deps.svg" height="22" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><img src="docs/assets/badge-kv-cache.svg" height="22" alt="83.4% to 97.2% KV prompt cache hit rate" /></a>
   <a href="SECURITY.md"><img src="docs/assets/badge-pqtls.svg" height="22" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a><br />
