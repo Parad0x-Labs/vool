@@ -145,6 +145,7 @@ export function formatShortUpdateVersion(rawVersion) {
 }
 
 export const MACOS_CODESIGN_VERIFY_ARGS = Object.freeze(['--verify', '--deep', '--strict']);
+export const WINDOWS_NSIS_INPLACE_UPDATE_ARGS = Object.freeze(['/UPDATE', '/P', '/R']);
 
 export function resolveEffectiveAppVersion(
   appVersion,
@@ -458,7 +459,7 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
   if (!dryRun) {
     try {
       if (process.platform === 'win32' && openInstaller && cleanName.toLowerCase().endsWith('.exe')) {
-        spawn(targetPath, [], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
+        spawn(targetPath, [...WINDOWS_NSIS_INPLACE_UPDATE_ARGS], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
       } else if (process.platform === 'win32') {
         const safeWinTarget = targetPath.replace(/"/g, '');
         spawn('explorer.exe', [`/select,"${safeWinTarget}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).unref();
@@ -523,4 +524,51 @@ export function installVerifiedMacOsUpdate({ profileDir, filename, targetAppPath
     }).unref();
   }
   return { ok: true, installing: true, file_path: verifyRes.file_path, target_app: destApp };
+}
+
+export function installVerifiedWindowsUpdate({
+  profileDir,
+  filename,
+  dryRun = false,
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  const verifyRes = revealVerifiedUpdatePackage({ profileDir, filename, dryRun: true });
+  if (!verifyRes.ok) return verifyRes;
+  if (platform !== 'win32' || !String(filename || '').toLowerCase().endsWith('.exe')) {
+    return { ok: false, error_code: 'unsupported_platform', error: 'In-place .exe update is only supported on Windows.' };
+  }
+  let expectedSha = '';
+  try {
+    const receipt = JSON.parse(fs.readFileSync(path.resolve(profileDir, 'updates', `${String(filename || '').trim()}.verified.json`), 'utf8'));
+    expectedSha = String(receipt?.sha256 || '').trim().toLowerCase();
+  } catch {}
+  if (!SHA256_HEX_RE.test(expectedSha)) {
+    return { ok: false, error_code: 'invalid_verification_receipt', error: 'Missing verified SHA-256 receipt for Windows installer.' };
+  }
+  const launchInstanceId = String(env?.GOBLIN_LAUNCH_INSTANCE_ID || '').trim();
+  const isTauriParent = env?.GOBLIN_DESKTOP_SHELL === 'tauri-v2' && /^inst_tauri_\d+_\d+$/.test(launchInstanceId);
+  if (!dryRun) {
+    if (isTauriParent) {
+      setTimeout(() => {
+        try { process.stderr.write(`\n[VOOL_WIN_APPLY_UPDATE:${launchInstanceId}]${verifyRes.file_path}\n`); } catch {}
+      }, 120).unref();
+    } else {
+      const safeTarget = verifyRes.file_path.replace(/"/g, '');
+      spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 2 127.0.0.1 >nul & "${safeTarget}" /UPDATE /P /R"`], {
+        detached: true,
+        windowsVerbatimArguments: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      }).unref();
+      setTimeout(() => process.exit(0), 220).unref();
+    }
+  }
+  return {
+    ok: true,
+    installing: true,
+    file_path: verifyRes.file_path,
+    installer_args: [...WINDOWS_NSIS_INPLACE_UPDATE_ARGS],
+    handoff: isTauriParent ? 'tauri_parent_exit' : 'standalone_detached',
+  };
 }

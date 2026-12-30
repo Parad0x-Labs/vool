@@ -48,7 +48,7 @@ mod win_os {
                 let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
                 if job.is_null() { return None; }
                 let mut info = JobExtendedLimitInfo::default();
-                info.basic.limit_flags = 0x0000_2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                info.basic.limit_flags = 0x0000_2000 | 0x0000_0800; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
                 let ok = SetInformationJobObject(job, 9, &info as *const _ as *const c_void, std::mem::size_of::<JobExtendedLimitInfo>() as u32);
                 if ok == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as *mut c_void) == 0 {
                     let _ = CloseHandle(job);
@@ -121,8 +121,38 @@ struct RuntimeState {
     child: Arc<Mutex<Option<Child>>>,
     #[cfg(target_os = "windows")]
     job: Arc<Mutex<Option<win_os::KillOnCloseJob>>>,
+    pending_win_installer: Arc<Mutex<Option<PathBuf>>>,
     info: Arc<Mutex<DesktopRuntimeInfo>>,
     stderr_tail: Arc<Mutex<String>>,
+}
+
+fn validate_pending_win_installer_path(raw_path: &str) -> Result<PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() || trimmed.contains('"') || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("Invalid installer path".to_string());
+    }
+    let p = PathBuf::from(trimmed);
+    if !p.is_absolute() || !p.is_file() {
+        return Err("Installer binary does not exist".to_string());
+    }
+    let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let low = fname.to_ascii_lowercase();
+    if !low.starts_with("vool_") || !low.ends_with("-setup.exe") || fname.contains("..") {
+        return Err("Installer filename must match VOOL_*_setup.exe".to_string());
+    }
+    let parent_name = p
+        .parent()
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if !parent_name.eq_ignore_ascii_case("updates") {
+        return Err("Installer must reside in profile updates directory".to_string());
+    }
+    let receipt = p.with_file_name(format!("{}.verified.json", fname));
+    if !receipt.is_file() {
+        return Err("Verified installer receipt (.verified.json) is missing".to_string());
+    }
+    Ok(p)
 }
 
 impl RuntimeState {
@@ -390,15 +420,36 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
     }
     if let Some(stderr_pipe) = child.stderr.take() {
         let stderr_tail = Arc::clone(&state.stderr_tail);
+        let pending_upd = Arc::clone(&state.pending_win_installer);
+        let expected_marker = format!("[VOOL_WIN_APPLY_UPDATE:{}]", instance_id);
+        let app_for_stderr = app.clone();
         thread::spawn(move || {
             let mut reader = stderr_pipe;
             let mut buf = [0u8; 1024];
+            let mut line_buf = String::new();
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 { break; }
                 let chunk = String::from_utf8_lossy(&buf[..n]);
                 if let Ok(mut tail) = stderr_tail.lock() {
                     tail.push_str(&chunk);
                     if tail.len() > 4096 { let keep = tail.len().saturating_sub(4096); *tail = tail[keep..].to_string(); }
+                }
+                line_buf.push_str(&chunk);
+                while let Some(nl) = line_buf.find('\n') {
+                    let line = line_buf[..nl].trim().to_string();
+                    line_buf.drain(..=nl);
+                    if let Some(raw_exe) = line.strip_prefix(&expected_marker) {
+                        if let Ok(valid_exe) = validate_pending_win_installer_path(raw_exe) {
+                            if let Ok(mut g) = pending_upd.lock() {
+                                *g = Some(valid_exe);
+                            }
+                            app_for_stderr.exit(0);
+                            return;
+                        }
+                    }
+                }
+                if line_buf.len() > 4096 {
+                    line_buf.clear();
                 }
             }
         });
@@ -730,6 +781,7 @@ pub fn run() {
         child: Arc::new(Mutex::new(None)),
         #[cfg(target_os = "windows")]
         job: Arc::new(Mutex::new(None)),
+        pending_win_installer: Arc::new(Mutex::new(None)),
         info: Arc::new(Mutex::new(DesktopRuntimeInfo {
             ready: false,
             url: None,
@@ -786,6 +838,18 @@ pub fn run() {
         if let RunEvent::Exit = event {
             let state = app_handle.state::<RuntimeState>();
             state.shutdown_child();
+            #[cfg(target_os = "windows")]
+            {
+                let next_installer = state.pending_win_installer.lock().ok().and_then(|mut g| g.take());
+                if let Some(installer_path) = next_installer {
+                    let _ = Command::new(&installer_path)
+                        .args(["/UPDATE", "/P", "/R"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                }
+            }
         }
     });
 }
@@ -916,5 +980,27 @@ mod acl_tests {
         }
         let tmp_dir = std::env::temp_dir();
         assert!(super::validate_reveal_target_path(&tmp_dir.to_string_lossy()).is_ok());
+    }
+
+    #[test]
+    fn pending_win_installer_path_requires_verified_receipt_and_updates_dir() {
+        let base = std::env::temp_dir().join(format!("vool_upd_acl_test_{}", std::process::id()));
+        let upd = base.join("updates");
+        let _ = std::fs::create_dir_all(&upd);
+        let exe = upd.join("VOOL_1.1.3_x64-setup.exe");
+        std::fs::write(&exe, b"MZ-mock-nsis").unwrap();
+        // Missing .verified.json -> rejected
+        assert!(super::validate_pending_win_installer_path(&exe.to_string_lossy()).is_err());
+        // With .verified.json -> accepted
+        let receipt = upd.join("VOOL_1.1.3_x64-setup.exe.verified.json");
+        std::fs::write(&receipt, b"{\"sha256\":\"abc\"}").unwrap();
+        assert!(super::validate_pending_win_installer_path(&exe.to_string_lossy()).is_ok());
+        // Wrong folder / UNC -> rejected
+        let outside = base.join("VOOL_1.1.3_x64-setup.exe");
+        std::fs::write(&outside, b"MZ").unwrap();
+        std::fs::write(base.join("VOOL_1.1.3_x64-setup.exe.verified.json"), b"{}").unwrap();
+        assert!(super::validate_pending_win_installer_path(&outside.to_string_lossy()).is_err());
+        assert!(super::validate_pending_win_installer_path(r"\\192.168.1.9\updates\VOOL_1.1.3_x64-setup.exe").is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

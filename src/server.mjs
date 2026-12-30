@@ -71,6 +71,7 @@ import {
   checkForSignedUpdate,
   downloadAndVerifySignedUpdate,
   installVerifiedMacOsUpdate,
+  installVerifiedWindowsUpdate,
   resolveEffectiveAppVersion,
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
@@ -1816,12 +1817,10 @@ export function createGoblinServer(overrides = {}) {
 
       if (method === 'POST' && pathname === '/api/updates/apply') {
         const body = await readJsonBody(req).catch(() => ({}));
-        const appRes = installVerifiedMacOsUpdate({
-          profileDir: config.profileDir,
-          filename: body?.filename,
-          targetAppPath: overrides.updateTargetAppPath || null,
-          dryRun: Boolean(body?.dry_run || overrides.updateRevealDryRun),
-        });
+        const dryRun = Boolean(body?.dry_run || overrides.updateRevealDryRun);
+        const appRes = process.platform === 'win32'
+          ? installVerifiedWindowsUpdate({ profileDir: config.profileDir, filename: body?.filename, dryRun })
+          : installVerifiedMacOsUpdate({ profileDir: config.profileDir, filename: body?.filename, targetAppPath: overrides.updateTargetAppPath || null, dryRun });
         return sendJson(res, appRes.ok ? 200 : 400, appRes);
       }
 

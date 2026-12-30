@@ -6,6 +6,12 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.1.3] — 2026-12-30 (`VOOL Goblin v1.1.3` — Safe 1-Click Windows In-Place Auto-Updater (`/UPDATE /P /R`, Outside-Job Parent Handoff & Zero Uninstall Prompt))
+
+- **1-Click Windows `"Install & Relaunch VOOL"` In-Place NSIS Updater (`desktop/src-tauri/src/lib.rs`, `src/updater.mjs`, `src/server.mjs`, `public/vool_update_notifier.js`):** Fixes two Windows upgrade hazards: (1) previously `vool-goblin-node.exe` spawned `VOOL_*_x64-setup.exe` directly inside `KillOnCloseJob` (`0x2000`) without NSIS update flags, causing NSIS to display an interactive *"Uninstall VOOL / Delete application data"* prompt and prematurely terminate itself when closing VOOL dropped the Job Object; (2) legacy `v1.0.9` 24-hour check timestamps without a cached update receipt could hide `#update-pill` on reopen. `POST /api/updates/apply` now supports Windows (`installVerifiedWindowsUpdate`), handing off the verified (`Ed25519 + SHA-256 + SHA3-512`) `.exe` path to the Tauri Rust parent (`vool-goblin-desktop.exe`, outside `KillOnCloseJob`, with `JOB_OBJECT_LIMIT_BREAKAWAY_OK` enabled), cleanly shutting down VOOL first so zero files are locked, running NSIS with `/UPDATE /P /R` (passive progress bar, zero uninstall/delete-data dialogs, 100% of `%LOCALAPPDATA%\VOOL-Goblin` preserved, automatic relaunch), and requiring an explicit `vool_goblin_up_to_date_ver` match before honoring a 24h empty-cache throttle.
+
+---
+
 ## [1.1.2] — 2026-12-30 (`VOOL Goblin v1.1.2` — Post-Approval Restart Guard, Automatic Local Ollama Wake, Strict Workspace Folder Resolution & Non-Blocking Bootstrap)
 
 - **Post-Approval Restart State Guard (`src/tools.mjs`, `src/db.mjs`, `src/server.mjs`):** Transitions turns from `waiting_approval` to `running` in SQLite immediately after `approval_resolved` is emitted (before scheduler wait or upstream cloud continuation) and updates boot recovery so an already-approved turn interrupted by an app restart settles cleanly as `interrupted_on_restart` instead of falsely marking an executed approval card `plan_expired`.
