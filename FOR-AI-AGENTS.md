@@ -25,14 +25,20 @@ This document is built for **human security/architecture reviewers** and **AI co
 
 ## 2. Empirical Benchmark Proofs
 
-1. **Sealed Phase B Head-to-Head vs. Hermes `v1.0.0` & OpenClaw `2026.12.6` (`16` scenarios × `9` lanes):**
+1. **`v1.1.1` Frontier Wire Benchmark vs. Hermes `main` (Post-PR `#179204`) & OpenClaw `2026.12.24` (`anthropic/claude-sonnet-5.6` · `T1`–`T4`, `19/19` checks):**
+   - **#1 fastest (`112.80 s` vs. `168.96 s` Hermes `1.50×` & `186.23 s` OpenClaw `1.65×`)** and **#1 lowest reconciled cost (`$0.28176` vs. `$0.40942` Hermes `1.45×` & `$1.12251` OpenClaw `3.98×`)** using **`2.37×` fewer input tokens** than Hermes `main` (`246,759` vs. `584,060`, `78.63%` KV cache hit via rolling `BP2`).
+   - Full wire report: [docs/BENCHMARK-V1.1.1-VS-HERMES-MAIN-VS-OPENCLAW-2026-12-30.md](docs/BENCHMARK-V1.1.1-VS-HERMES-MAIN-VS-OPENCLAW-2026-12-30.md).
+2. **`v1.1.3` Gemini Helium Implicit Prefix Cache Benchmark (`google/gemini-helium` · `T1`–`T4`, `19/19` checks):**
+   - **#1 fastest (`157.38 s` vs. `186.73 s` OpenClaw `1.19×` & `237.22 s` Hermes `main` `1.51×`)**, **#1 lowest cold input tokens (`92,643`)**, and **#1 lowest input-only spend (`$0.14516` vs. `$0.18075` OpenClaw `1.25×` & `$0.22099` Hermes `1.52×`)** with `0/28` `cache_control` markers + sticky zero-PII `session_id` (reconciled to `$0.000000` `/api/v1/credits` variance).
+   - Full wire report: [docs/BENCHMARK-V1.1.3-GEMINI-HELIUM-2026-12-30.md](docs/BENCHMARK-V1.1.3-GEMINI-HELIUM-2026-12-30.md).
+3. **Sealed Phase B Head-to-Head vs. Hermes `v1.0.0` & OpenClaw `2026.12.6` (`16` scenarios × `9` lanes):**
    - **`14/16` (`87.5%`) strict pass rate** on every model lane (`42/48` overall vs Hermes `38/48` and OpenClaw `37/48`), passing `6/6` on native per-write denial (`H08`) and Deletion Recovery Vault (`H11`) where both competitors scored `0/12`.
    - **`3.0×–12.5×` fewer tokens**, **`114–120 MiB` peak runtime RSS** (`4.6×–10.0×` lighter), **`$0.0193` total settled cloud cost across 32 tasks**, and **`0%` private-memory cloud leakage** (vs `4/4` competitor cloud lanes leaking saved personal memory).
    - Full report: [docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md).
-2. **8-Family Iterative Coding & Prompt-Caching Benchmark (`8` complete apps, `56` sequential turns, `344` tool calls):**
+4. **8-Family Iterative Coding & Prompt-Caching Benchmark (`8` complete apps, `56` sequential turns, `344` tool calls):**
    - **`5,732,539 / 6,876,162` prompt tokens served from KV cache (`83.4%` global hit rate, peaking at `90.1%–97.2%` on Turn 7)** across Anthropic, Google, Tencent, OpenAI, DeepSeek, Qwen, Mistral, and Z.AI for **`$0.3487` total combined cloud spend** (`$0.0060` for a complete 7-turn app build on `tencent/hy4-flash`).
    - Engineering specification: [docs/OPENROUTER-ENGINEERING-RULES.md](docs/OPENROUTER-ENGINEERING-RULES.md).
-3. **Live Local `llama-server` (`llama.cpp` `b9690`) Multi-Slot KV Prefix Benchmark (`5` coding turns, `10` `/v1` tool calls, `$0.00` spend):**
+5. **Live Local `llama-server` (`llama.cpp` `b9690`) Multi-Slot KV Prefix Benchmark (`5` coding turns, `10` `/v1` tool calls, `$0.00` spend):**
    - **`10 / 10` calls preserved byte-identical `1,426 B` `system[0]`, `100%` flat strings (`0` array-wrapped `role: "tool"`), and `0` `cache_control` markers** (`custom_endpoint_unverified`), locking onto `llama-server`'s LCP slot matcher (`f_keep = 0.993`) with **`75.6%` warm KV reuse, peaking at `94.3%–97.4%` mid-loop (`3,697 ms → 230 ms` TTFT, `16.1×` faster)**.
    - Full trace & reproduction commands: [docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md](docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md).
 
