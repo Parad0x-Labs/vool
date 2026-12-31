@@ -513,9 +513,17 @@ async function api(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const errMsg = data.message && /^[a-z0-9_]+$/.test(String(data.error || '')) ? data.message : (data.error || data.message || `Request failed (HTTP ${res.status})`);
-    throw new Error(errMsg);
+    const err = new Error(errMsg);
+    err.errorCode = data.error_code || null;
+    throw err;
   }
   return data;
+}
+function showSignedOutBanner() {
+  setBanner(
+    'This browser is not signed in to VOOL. Open the link with ?boot=… that VOOL printed when it started. If that link no longer works, restart VOOL to get a new one.',
+    { tone: 'warn', actionLabel: 'Reload page', onAction: () => window.location.reload() },
+  );
 }
 function activeProvider() {
   const raw = state.activeChat?.provider || els.providerSelect.value || 'ollama';
@@ -7524,6 +7532,7 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
       renderTranscript({ preserveScroll: true });
     }
   } catch (err) {
+    if (err.errorCode === 'unauthorized') { showSignedOutBanner(); return; }
     if (prov === 'ollama') state.ollamaOk = false;
     if (prov === 'local_openai') state.localOpenAiOk = false;
     updateProviderStatusPill();
@@ -12933,10 +12942,12 @@ async function boot() {
     maybeShowBilingualLanguagePrompt();
     updatePermissionStatusUi();
     updateSecretsStatusUi();
-  } catch {
+  } catch (err) {
     applyAppearance({});
     updatePermissionStatusUi();
     updateProviderStatusPill();
+    // Every other request would fail the same way without the session cookie.
+    if (err.errorCode === 'unauthorized') { showSignedOutBanner(); return; }
   }
   await refreshModels(false, 'ollama');
   if (

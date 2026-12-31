@@ -356,7 +356,7 @@ async function loadLiveFrontendAppInVm({ baseUrl, sessionToken }) {
   );
 
   vm.runInContext(
-    `${transformedAppJs}\nthis.__qaTestHooks = { makeWorkspaceImageResolver, getState: () => state };`,
+    `${transformedAppJs}\nthis.__qaTestHooks = { makeWorkspaceImageResolver, refreshModels, getState: () => state };`,
     context,
     { filename: 'public/app.js' },
   );
@@ -1089,6 +1089,53 @@ test('REV-08b + REV-12b + REV-15 + REV-16: NTFS ADS attachment sanitization, One
       }
     }
   } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Opening the bare URL without a session explains how to sign in instead of blaming the model server; a lost session does too', async () => {
+  const mockProvider = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ version: '0.19.0-test', models: [] }));
+  });
+  await new Promise((r) => mockProvider.listen(0, '127.0.0.1', r));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-signed-out-ui-'));
+  const app = createGoblinServer({
+    port: 0,
+    requireSessionAuth: true,
+    profileDir: path.join(tmp, 'profile'),
+    workspaceBase: path.join(tmp, 'ws'),
+    ollamaUrl: `http://127.0.0.1:${mockProvider.address().port}`,
+    secretStore: new SecretStore({ mode: 'memory' }),
+  });
+  const started = await app.start();
+  const textOf = (node) => [node.textContent, ...(node.children || []).map(textOf)].join(' ');
+  const waitFor = async (check) => {
+    for (let i = 0; i < 80 && !check(); i += 1) await new Promise((r) => setTimeout(r, 25));
+  };
+
+  try {
+    const signedOut = await loadLiveFrontendAppInVm({ baseUrl: started.url, sessionToken: null });
+    const banner = () => textOf(signedOut.getEl('status-banner'));
+    await waitFor(() => banner().trim());
+    assert.match(banner(), /not signed in to VOOL.*\?boot=/);
+    assert.doesNotMatch(banner(), /Failed to query local server/);
+    assert.equal(signedOut.getEl('status-banner').classList.contains('is-tone-warn'), true);
+
+    // The gate itself stays closed.
+    assert.equal((await fetch(`${started.url}/api/models`)).status, 401);
+
+    // A page that was signed in and then loses its session gets the same message.
+    const live = await loadLiveFrontendAppInVm({ baseUrl: started.url, sessionToken: started.sessionToken });
+    await waitFor(() => live.context.__qaTestHooks.getState().activeChatId);
+    assert.doesNotMatch(textOf(live.getEl('status-banner')), /not signed in/);
+    live.context.fetch = (url, init) => fetch(`${started.url}${url}`, init);
+    await live.context.__qaTestHooks.refreshModels(true, 'ollama');
+    const liveBanner = live.getEl('status-banner');
+    assert.match(textOf(liveBanner), /not signed in to VOOL/);
+  } finally {
+    await app.stop();
+    await new Promise((r) => mockProvider.close(r));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
