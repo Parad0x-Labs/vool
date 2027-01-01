@@ -197,7 +197,7 @@ function saveVoolCardEdits() {
   } catch {}
 }
 const state = {
-  providerModels: { ollama: [], local_openai: [], openrouter: [], vool_cloud: [] }, providerModelsFetched: { ollama: false, local_openai: false, openrouter: false, vool_cloud: false }, bootCompleted: false, optimisticTurnsByChat: {}, runningModels: [], ollamaOk: false, ollamaError: null,
+  providerModels: { ollama: [], local_openai: [], openrouter: [], vool_cloud: [] }, providerModelsFetched: { ollama: false, local_openai: false, openrouter: false, vool_cloud: false }, bootCompleted: false, optimisticTurnsByChat: new Map(), runningModels: [], ollamaOk: false, ollamaError: null,
   ollamaUrl: '', ollamaVersion: null, localOpenAiOk: false, localOpenAiError: null,
   localOpenAiUrl: 'http://127.0.0.1:1234/v1', openRouterConfigured: false, openRouterError: null,
   voolCloudConfigured: false, voolCloudError: null, voolCloudPass: null, voolCloudWallets: [], voolCloudSelectedTier: 'pro', voolCloudCustomAmountUsdc: 55, voolCloudCustomConfig: null, voolCloudIntent: null, hardwareAdvice: null,
@@ -7362,14 +7362,15 @@ function renderTranscript({ preserveScroll = false, restoreSavedScroll = false }
   const pendingPlanIds = new Set((state.pendingPlans || []).map((p) => p?.id).filter(Boolean));
   const uiLang = getActiveUiLanguage();
   const sparkState = getVoolSparkFactState();
+  const mixedModels = isMixedModelChatTurns();
   reconcileTranscriptContainer({
     container: els.messagesInner,
     topNodes,
     turns: state.turns,
     bottomNodes: showSetupAdvisor ? [buildHardwareSetupCard()] : [],
     buildTurnNode: (turn) => buildTurnElement(turn),
-    isInteractingWithNode: (node) => isUserInteractingInsideNode(node),
-    computeDigest: (turn) => computeTurnDigestFromAppState(turn, state, { latestChatTurn, chatRunning, pendingPlanIds, uiLang, sparkState }),
+    isInteractingWithNode: (node, turn) => isEditingOrSelectingInsideTurnNode(node, turn),
+    computeDigest: (turn) => computeTurnDigestFromAppState(turn, state, { latestChatTurn, chatRunning, pendingPlanIds, uiLang, sparkState, mixedModels }),
   });
   renderCloudChatMeter();
   if (savedScroll && savedScroll.detached && Number.isFinite(savedScroll.top)) {
@@ -9712,6 +9713,31 @@ function buildCommandItems() {
     })),
   ];
 }
+function isEditingOrSelectingInsideTurnNode(node, turn) {
+  if (!node || typeof document === 'undefined') return false;
+  const activeEl = document.activeElement;
+  if (
+    activeEl &&
+    activeEl !== document.body &&
+    node.contains(activeEl) &&
+    (/^(?:INPUT|SELECT|TEXTAREA)$/i.test(activeEl.tagName || '') || activeEl.isContentEditable === true)
+  ) {
+    return true;
+  }
+  if (
+    isChatRunning(state.activeChatId) &&
+    state.everydayOpenMenuTurnId !== turn?.id &&
+    typeof window !== 'undefined' &&
+    typeof window.getSelection === 'function'
+  ) {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      const r = sel.getRangeAt(0);
+      if (node.contains(r.startContainer) || node.contains(r.endContainer)) return true;
+    }
+  }
+  return false;
+}
 function isUserInteractingInsideNode(node) {
   if (!node || typeof document === 'undefined') return false;
   const activeEl = document.activeElement;
@@ -10744,8 +10770,12 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
       provider: activeProvider(),
       requestedModel: state.activeChat?.selected_model || els.modelSelect?.value || null,
     });
-    if (!state.optimisticTurnsByChat[chatId]) state.optimisticTurnsByChat[chatId] = {};
-    state.optimisticTurnsByChat[chatId][clientRequestId] = { turn: optTurn, adoptedTurnId: null };
+    let chatOptMap = state.optimisticTurnsByChat.get(chatId);
+    if (!chatOptMap) {
+      chatOptMap = new Map();
+      state.optimisticTurnsByChat.set(chatId, chatOptMap);
+    }
+    chatOptMap.set(clientRequestId, { turn: optTurn, adoptedTurnId: null });
     if (submittedAttObjs.length > 0) {
       state.attachmentsByTurn[clientRequestId] = submittedAttObjs.slice();
     }
@@ -12915,6 +12945,10 @@ async function boot() {
   const liveUrlParams = new URLSearchParams(window.location.search);
   const requestedChatId = liveUrlParams.get('chat') || loadSelectedChatId();
   ensureDemoQueueForF18('chat_f18_streaming_cancel_queue');
+  connectEventStream();
+  updateNotifier.scheduleBackgroundUpdateChecks();
+  refreshNotifications().catch(() => {});
+  loadExtensionsPanel().catch(() => {});
   await loadChats({ selectId: requestedChatId || null });
   const bootDefaultProv = state.settings?.default_provider || 'ollama';
   const hasActiveHybridChat = (state.chats || []).some((c) => !c.archived && c.routing_mode === 'vool_hybrid');
@@ -12922,13 +12956,14 @@ async function boot() {
   if (needsOllamaOnBoot && !state.providerModelsFetched.ollama) {
     await refreshModels(false, 'ollama');
   }
-  if (
-    (bootDefaultProv === 'local_openai' ||
-      (needsOllamaOnBoot &&
-        (!state.ollamaOk || (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length === 0))) &&
+  if (bootDefaultProv === 'local_openai' && !state.providerModelsFetched.local_openai) {
+    await refreshModels(false, 'local_openai').catch(() => {});
+  } else if (
+    needsOllamaOnBoot &&
+    (!state.ollamaOk || (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length === 0) &&
     !state.providerModelsFetched.local_openai
   ) {
-    await refreshModels(false, 'local_openai').catch(() => {});
+    refreshModels(false, 'local_openai').catch(() => {});
   }
   if (bootDefaultProv === 'vool_cloud' && !state.providerModelsFetched.vool_cloud) {
     refreshModels(false, 'vool_cloud').catch(() => {});
@@ -12937,10 +12972,6 @@ async function boot() {
     refreshModels(false, 'openrouter').catch(() => {});
   }
   state.bootCompleted = true;
-  loadExtensionsPanel().catch(() => {});
-  updateNotifier.scheduleBackgroundUpdateChecks();
-  connectEventStream();
-  refreshNotifications().catch(() => {});
   window.addEventListener('focus', () => syncDockAndBellBadge({ bounce: false }));
   els.settingPhonePushMode?.addEventListener('change', () => syncPhonePushFieldVisibility());
   els.thinkModeBtn?.addEventListener('click', async () => {

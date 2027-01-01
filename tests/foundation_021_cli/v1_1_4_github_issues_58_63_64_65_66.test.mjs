@@ -445,8 +445,8 @@ test('Issue #65 (Frontend): Incremental 120-turn <article data-turn-id> reconcil
   assert.equal(buildCalls, 120);
   const historicalRefs = container.children.slice();
 
-  // Synchronous optimistic user-bubble send (< 5 ms) on 120-turn thread
-  const optimisticMap = { chat_1: {} };
+  // Synchronous optimistic user-bubble send (< 5 ms) on 120-turn thread (Map-backed, prototype-pollution-safe)
+  const optimisticMap = new Map([['chat_1', new Map()]]);
   const clientReqId = 'req_opt_121';
   const tOptStart = performance.now();
   const optTurn = createOptimisticTurnRecord({
@@ -457,7 +457,7 @@ test('Issue #65 (Frontend): Incremental 120-turn <article data-turn-id> reconcil
     provider: 'vool_cloud',
     requestedModel: 'vool/mind',
   });
-  optimisticMap.chat_1[clientReqId] = { turn: optTurn, adoptedTurnId: null };
+  optimisticMap.get('chat_1').set(clientReqId, { turn: optTurn, adoptedTurnId: null });
   turns.push(optTurn);
   buildCalls = 0;
   reconcileTranscriptContainer({
@@ -530,7 +530,8 @@ test('Issue #65 (Frontend): Incremental 120-turn <article data-turn-id> reconcil
     provider: 'vool_cloud',
     requestedModel: 'vool/mind',
   });
-  optimisticMap.chat_1[failReqId] = { turn: failOpt, adoptedTurnId: null };
+  if (!optimisticMap.has('chat_1')) optimisticMap.set('chat_1', new Map());
+  optimisticMap.get('chat_1').set(failReqId, { turn: failOpt, adoptedTurnId: null });
   merged.push(failOpt);
   reconcileTranscriptContainer({
     container,
@@ -557,6 +558,67 @@ test('Issue #65 (Frontend): Incremental 120-turn <article data-turn-id> reconcil
   assert.equal(buildCalls, 0, 'Rollback removes optimistic article with 0 rebuilds');
   assert.equal(container.children.length, 121);
   assert.equal(container.children[0], historicalRefs[0]);
+
+  // Focused <button> inside an existing <article.turn-group> (e.g. clicking .everyday-act-btn for .everyday-more-menu)
+  // MUST NOT block re-rendering when the turn's UI digest changes (e.g. everydayMenuOpen flips false -> true),
+  // whereas a focused <input> inside the article DOES defer background replacement.
+  let menuOpenState = false;
+  let simulatedActiveTag = 'BUTTON';
+  buildCalls = 0;
+  menuOpenState = true;
+  reconcileTranscriptContainer({
+    container,
+    turns: merged,
+    buildTurnNode,
+    isInteractingWithNode: (_node) => /^(?:INPUT|SELECT|TEXTAREA)$/i.test(simulatedActiveTag),
+    computeDigest: (t) =>
+      computeTurnRenderDigest(t, {
+        design: 'everyday',
+        disclosure: 'everyday',
+        everydayMenuOpen: menuOpenState && t.id === 'turn_121',
+      }),
+  });
+  assert.equal(buildCalls, 1, 'Button focus inside turn must NOT block .everyday-more-menu re-render');
+
+  simulatedActiveTag = 'INPUT';
+  menuOpenState = false;
+  buildCalls = 0;
+  reconcileTranscriptContainer({
+    container,
+    turns: merged,
+    buildTurnNode,
+    isInteractingWithNode: (_node) => /^(?:INPUT|SELECT|TEXTAREA)$/i.test(simulatedActiveTag),
+    computeDigest: (t) =>
+      computeTurnRenderDigest(t, {
+        design: 'everyday',
+        disclosure: 'everyday',
+        everydayMenuOpen: menuOpenState && t.id === 'turn_121',
+      }),
+  });
+  assert.equal(buildCalls, 0, 'Focused text <input> inside turn defers background node replacement');
+
+  // Prototype-pollution defense (CodeQL alert #33): malicious chatId='__proto__' or clientRequestId='__proto__' never mutates Object.prototype
+  const protoMap = new Map([['__proto__', new Map([['__proto__', { turn: failOpt, adoptedTurnId: null }]])]]);
+  adoptServerTurnIdInState({
+    turns: [],
+    optimisticMap: protoMap,
+    chatId: '__proto__',
+    clientRequestId: '__proto__',
+    serverTurnId: '__proto__',
+    attachmentsByTurn: {},
+    expandedThinkingKeys: new Set(),
+    container,
+  });
+  mergeInFlightOptimisticTurns({ serverTurns: [], optimisticMap: protoMap, chatId: '__proto__' });
+  removeOptimisticTurnFromState({
+    turns: [],
+    optimisticMap: protoMap,
+    chatId: '__proto__',
+    clientRequestId: '__proto__',
+    attachmentsByTurn: {},
+  });
+  assert.equal(Object.prototype.adoptedTurnId, undefined, 'Object.prototype must never be polluted');
+  assert.equal(({}).turn, undefined, 'Plain objects must never inherit turn properties');
 });
 
 test('Issue #66: Server start & UI boot do NOT wake local Ollama when default_provider is vool_cloud / openrouter / local_openai without active vool_hybrid chats, and wake lazily on provider/chat switch', async () => {
@@ -666,19 +728,20 @@ test('Issue #66: Server start & UI boot do NOT wake local Ollama when default_pr
     // Even if localStorage previously selected activeCloudChat (or even oldLocalChat!), boot() must NOT hit Ollama!
     const localStore = mkStore({ vool_goblin_selected_chat_v1: oldLocalChat.id });
     const locUrl = new URL(startedCloud.url);
+    const sseOpened = [];
     const win = {
       location: { href: `${startedCloud.url}/`, origin: startedCloud.url, host: locUrl.host, hostname: locUrl.hostname, port: locUrl.port, pathname: '/', search: '', hash: '', reload() {}, replace() {} },
       history: { replaceState() {}, pushState() {} },
       navigator: { language: 'en-US', languages: ['en-US'], clipboard: { writeText: async () => {} }, userAgent: 'Mozilla/5.0 Windows NT 10.0' },
       localStorage: localStore, sessionStorage: mkStore(),
-      document: { documentElement: makeNode('html'), body: makeNode('body'), head: makeNode('head'), hidden: false, title: 'VOOL', hasFocus: () => true, getElementById: getEl, createElement: (t) => makeNode(t), createElementNS: (_n, t) => makeNode(t), createTextNode: (tx) => ({ nodeType: 3, textContent: String(tx ?? '') }), createDocumentFragment: () => makeNode('fragment'), querySelector: (s) => (s?.startsWith('#') ? getEl(s.slice(1)) : null), querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} },
+      document: { documentElement: makeNode('html'), body: makeNode('body'), head: makeNode('head'), activeElement: null, hidden: false, title: 'VOOL', hasFocus: () => true, getElementById: getEl, createElement: (t) => makeNode(t), createElementNS: (_n, t) => makeNode(t), createTextNode: (tx) => ({ nodeType: 3, textContent: String(tx ?? '') }), createDocumentFragment: () => makeNode('fragment'), querySelector: (s) => (s?.startsWith('#') ? getEl(s.slice(1)) : null), querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} },
       fetch: async (input, init = {}) => {
         const u = typeof input === 'string' ? input : input?.url || '';
         apiUrlsCalled.push(u);
         const headers = { ...(init.headers || {}), 'X-Goblin-Session': startedCloud.sessionToken };
         return fetch(u.startsWith('http') ? u : `${startedCloud.url}${u}`, { ...init, headers });
       },
-      EventSource: class { addEventListener() {} close() {} },
+      EventSource: class { constructor(url) { sseOpened.push(url); } addEventListener() {} close() {} },
       AbortController, AbortSignal, TextDecoder, TextEncoder, URL, URLSearchParams, Blob, FormData, Headers, Request, Response,
       crypto: globalThis.crypto, performance: globalThis.performance,
       CSS: { escape: (s) => String(s) }, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -706,7 +769,26 @@ test('Issue #66: Server start & UI boot do NOT wake local Ollama when default_pr
       const ds = sp.split(',').map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\s+as\s+/g, ': ')).join(', ');
       return `const { ${ds} } = globalThis.__httpModules['${mp}'];`;
     });
-    vm.runInContext(`${trApp}\nthis.__issue66Hooks = { selectChat, getState: () => state };`, ctx);
+    vm.runInContext(`${trApp}\nthis.__issue66Hooks = { selectChat, isEditingOrSelectingInsideTurnNode, getState: () => state };`, ctx);
+
+    for (let i = 0; i < 80 && !ctx.__issue66Hooks.getState().activeChatId; i += 1) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.ok(ctx.__issue66Hooks.getState().activeChatId, 'activeChatId initialized');
+    assert.equal(sseOpened.includes('/api/events'), true, 'EventSource("/api/events") must already be open as soon as activeChatId becomes truthy');
+
+    // Verify real app.js isEditingOrSelectingInsideTurnNode never blocks <button> focus inside <article.turn-group>
+    const mockArticle = makeNode('article');
+    const mockBtn = makeNode('button');
+    const mockInput = makeNode('input');
+    mockArticle.appendChild(mockBtn);
+    mockArticle.appendChild(mockInput);
+    mockArticle.contains = (el) => el === mockArticle || el === mockBtn || el === mockInput;
+    win.document.activeElement = mockBtn;
+    assert.equal(ctx.__issue66Hooks.isEditingOrSelectingInsideTurnNode(mockArticle, { id: 't1' }), false, 'Focused <button> inside turn must not block turn re-render');
+    win.document.activeElement = mockInput;
+    assert.equal(ctx.__issue66Hooks.isEditingOrSelectingInsideTurnNode(mockArticle, { id: 't1' }), true, 'Focused <input> inside turn must defer background replacement');
+    win.document.activeElement = null;
 
     for (let i = 0; i < 80 && !ctx.__issue66Hooks.getState().bootCompleted; i += 1) {
       await new Promise((r) => setTimeout(r, 25));

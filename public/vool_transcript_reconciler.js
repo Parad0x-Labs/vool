@@ -16,6 +16,9 @@ export function fnv1aHash32(input) {
   return (h >>> 0).toString(36);
 }
 
+const isSafeKey = (k) =>
+  typeof k === 'string' && k.length > 0 && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+
 export function computeTurnRenderDigest(turn, ctx = {}) {
   if (!turn || typeof turn !== 'object') return 'null';
   const tid = String(turn.id || '');
@@ -50,7 +53,7 @@ export function computeTurnRenderDigest(turn, ctx = {}) {
   const rawParts = [
     tid, turn.client_request_id || '', turn.optimistic ? 'opt1' : 'opt0', turn.seq ?? '',
     turn.status || '', turn.live_phase_label || '', turn.provider || '', turn.requested_model || '',
-    turn.resolved_model || '', turn.model_digest || '', turn.created_at || '', turn.completed_at || '',
+    turn.reported_model || '', turn.resolved_model || '', turn.model_digest || '', turn.created_at || '', turn.completed_at || '',
     turn.updated_at || '', turn.error_code || '', turn.error_message || '', turn.truncated ? '1' : '0',
     turn.budget?.dropped_turns ?? 0, turn.budget?.input_tokens ?? 0,
     (turn.user_text || '').length, fnv1aHash32(turn.user_text || ''),
@@ -63,9 +66,11 @@ export function computeTurnRenderDigest(turn, ctx = {}) {
     ctx.feedback ?? turn.feedback ?? '', ctx.feedbackReason ?? turn.feedback_reason ?? '',
     ctx.feedbackSavedBadge ? '1' : '0', ctx.isLatestCompleted ? '1' : '0', ctx.chatRunning ? '1' : '0',
     ctx.design || '', ctx.disclosure || '', ctx.showThinking ? '1' : '0', ctx.permissionMode || '',
-    ctx.cloudMemoryPolicy || '', ctx.dismissedCloudConsent ? '1' : '0', ctx.assistantName || '',
-    ctx.workspaceRoot || '', ctx.uiLanguage || '', ctx.voolSparkState || '', ctx.inspected ? '1' : '0',
-    ctx.everydayMenuOpen ? (ctx.everydayMenuDropup ? 'up' : 'dn') : '0', ctx.everydayDrawerOpen ? '1' : '0',
+    ctx.cloudMemoryPolicy || '', ctx.cloudPromptDismissed ? '1' : '0', ctx.dismissedCloudConsent ? '1' : '0',
+    ctx.assistantName || '', ctx.workspaceRoot || '', ctx.uiLanguage || '', ctx.voolSparkState || '',
+    ctx.inspected ? '1' : '0', ctx.mixedModels ? '1' : '0', ctx.actionPinConfigured ? '1' : '0',
+    ctx.everydayMenuOpen ? (ctx.everydayMenuDropup ? 'up' : 'dn') : '0',
+    ctx.everydayDrawerState || (ctx.everydayDrawerOpen ? '1' : '0'),
     attSig, planSig, callSig, segSig, noteSig,
   ];
   return `${tid}|${turn.status || ''}|${(turn.assistant_text || '').length}|${fnv1aHash32(rawParts.join('\u001f'))}`;
@@ -85,14 +90,17 @@ export function computeTurnDigestFromAppState(turn, state, env = {}) {
     showThinking: state.settings?.show_thinking !== false && state.disclosure !== 'everyday',
     permissionMode: state.activeChat?.permission_mode_override || state.settings?.default_permission_mode || 'standard',
     cloudMemoryPolicy: state.settings?.cloud_memory_policy || 'exclude_all',
+    cloudPromptDismissed: Boolean(state.settings?.cloud_memory_prompt_dismissed),
     dismissedCloudConsent: Boolean(state.dismissedCloudConsentTurns?.[turn.id]),
     assistantName: state.configuredIdentity?.assistant_name || '',
     workspaceRoot: state.workspaceTree?.workspace_root || '',
     uiLanguage: env.uiLang || '', voolSparkState: env.sparkState || '',
     inspected: state.inspectedTurnId === turn.id,
+    mixedModels: Boolean(env.mixedModels),
+    actionPinConfigured: Boolean(state.actionPinConfigured),
     everydayMenuOpen: state.everydayOpenMenuTurnId === turn.id,
     everydayMenuDropup: Boolean(state.everydayMenuDropup),
-    everydayDrawerOpen: Boolean(state.everydayOpenDrawers?.has(turn.id)),
+    everydayDrawerState: `${state.everydayOpenDrawers?.has(`${turn.id}:thinking`) ? 1 : 0}:${state.everydayOpenDrawers?.has(`${turn.id}:receipt`) ? 1 : 0}`,
   });
 }
 
@@ -115,18 +123,16 @@ export function adoptServerTurnIdInState({
   expandedThinkingKeys,
   container,
 }) {
-  if (!serverTurnId) return false;
-  const chatOpt = optimisticMap && chatId ? optimisticMap[chatId] : null;
+  if (!serverTurnId || !isSafeKey(String(serverTurnId))) return false;
+  const chatOpt = optimisticMap instanceof Map && chatId ? optimisticMap.get(chatId) : null;
   let matchedClientReqId = clientRequestId || null;
-  if (!matchedClientReqId && chatOpt) {
-    const keys = Object.keys(chatOpt);
-    if (keys.length === 1) matchedClientReqId = keys[0];
+  if (!matchedClientReqId && chatOpt instanceof Map && chatOpt.size === 1) {
+    matchedClientReqId = chatOpt.keys().next().value || null;
   }
-  if (!matchedClientReqId) return false;
+  if (!matchedClientReqId || !isSafeKey(String(matchedClientReqId))) return false;
 
-  if (chatOpt && chatOpt[matchedClientReqId]) {
-    chatOpt[matchedClientReqId].adoptedTurnId = serverTurnId;
-  }
+  const optEntry = chatOpt instanceof Map ? chatOpt.get(matchedClientReqId) : null;
+  if (optEntry) optEntry.adoptedTurnId = serverTurnId;
 
   let adopted = false;
   if (Array.isArray(turns)) {
@@ -148,8 +154,12 @@ export function adoptServerTurnIdInState({
     }
   }
 
-  if (attachmentsByTurn && attachmentsByTurn[matchedClientReqId] && matchedClientReqId !== serverTurnId) {
-    if (!attachmentsByTurn[serverTurnId]) {
+  if (
+    attachmentsByTurn &&
+    Object.hasOwn(attachmentsByTurn, matchedClientReqId) &&
+    matchedClientReqId !== serverTurnId
+  ) {
+    if (!Object.hasOwn(attachmentsByTurn, serverTurnId)) {
       attachmentsByTurn[serverTurnId] = attachmentsByTurn[matchedClientReqId];
     }
     delete attachmentsByTurn[matchedClientReqId];
@@ -187,9 +197,9 @@ export function adoptServerTurnIdInState({
 
 export function mergeInFlightOptimisticTurns({ serverTurns, optimisticMap, chatId }) {
   const base = Array.isArray(serverTurns) ? serverTurns.slice() : [];
-  const chatOpt = optimisticMap && chatId ? optimisticMap[chatId] : null;
-  if (!chatOpt) return base;
-  for (const [reqId, entry] of Object.entries(chatOpt)) {
+  const chatOpt = optimisticMap instanceof Map && chatId ? optimisticMap.get(chatId) : null;
+  if (!(chatOpt instanceof Map) || chatOpt.size === 0) return base;
+  for (const [reqId, entry] of [...chatOpt.entries()]) {
     if (!entry || !entry.turn) continue;
     const adoptedId = entry.adoptedTurnId || null;
     const existingServer = adoptedId
@@ -197,7 +207,7 @@ export function mergeInFlightOptimisticTurns({ serverTurns, optimisticMap, chatI
       : base.find((t) => t && (t.id === reqId || t.client_request_id === reqId));
     if (existingServer) {
       existingServer.client_request_id = reqId;
-      delete chatOpt[reqId];
+      chatOpt.delete(reqId);
     } else {
       base.push({
         ...entry.turn,
@@ -207,14 +217,20 @@ export function mergeInFlightOptimisticTurns({ serverTurns, optimisticMap, chatI
       });
     }
   }
+  if (chatOpt.size === 0) optimisticMap.delete(chatId);
   return base;
 }
 
 export function removeOptimisticTurnFromState({ turns, optimisticMap, chatId, clientRequestId, attachmentsByTurn }) {
-  const chatOpt = optimisticMap && chatId ? optimisticMap[chatId] : null;
-  const adoptedId = chatOpt?.[clientRequestId]?.adoptedTurnId || null;
-  if (chatOpt) delete chatOpt[clientRequestId];
-  if (attachmentsByTurn) delete attachmentsByTurn[clientRequestId];
+  const chatOpt = optimisticMap instanceof Map && chatId ? optimisticMap.get(chatId) : null;
+  const adoptedId = chatOpt instanceof Map ? chatOpt.get(clientRequestId)?.adoptedTurnId || null : null;
+  if (chatOpt instanceof Map) {
+    chatOpt.delete(clientRequestId);
+    if (chatOpt.size === 0) optimisticMap.delete(chatId);
+  }
+  if (attachmentsByTurn && isSafeKey(String(clientRequestId)) && Object.hasOwn(attachmentsByTurn, clientRequestId)) {
+    delete attachmentsByTurn[clientRequestId];
+  }
   if (!Array.isArray(turns)) return false;
   let removed = false;
   for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -293,7 +309,7 @@ export function reconcileTranscriptContainer({
         if (cid) existing.dataset.clientMsgId = cid;
         keptArticles.add(existing);
         desiredOrder.push(existing);
-      } else if (existing && isInteractingWithNode(existing)) {
+      } else if (existing && isInteractingWithNode(existing, turn)) {
         existing.dataset.turnId = tid;
         if (cid) existing.dataset.clientMsgId = cid;
         keptArticles.add(existing);
