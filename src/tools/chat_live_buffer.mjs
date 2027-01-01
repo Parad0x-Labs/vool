@@ -73,6 +73,7 @@ export function applyLiveTurnBufferEvent(liveTurnsByChat, db, chatId, eventName,
     liveTurnsByChat.set(chatId, {
       id: payload.turn_id,
       chat_id: chatId,
+      client_request_id: payload.client_request_id || prev?.client_request_id || null,
       seq: payload.seq ?? dbTurn?.seq ?? prev?.seq ?? null,
       lifecycle_generation: payload.lifecycle_generation ?? dbTurn?.lifecycle_generation ?? db.getChatLifecycleGeneration(chatId),
       user_text: dbTurn?.user_text ?? prev?.user_text ?? '',

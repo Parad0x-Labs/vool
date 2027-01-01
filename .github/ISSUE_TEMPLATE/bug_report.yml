@@ -12,19 +12,20 @@ body:
     attributes:
       label: Operating System & Install Type
       options:
+        - Windows 10/11 x64 Installer (.exe / VOOL.exe)
+        - Windows 10/11 x64 Portable (.zip)
         - macOS Apple Silicon (.dmg / VOOL.app)
         - macOS Intel (.dmg / VOOL.app)
-        - Linux (.deb / AppImage)
-        - Portable Tarball / Source (Node.js >= 22.13.0)
-        - Windows (Source / Desktop preview)
+        - Linux Universal Portable (.tar.gz)
+        - Source / Headless CLI (Node.js >= 22.13.0)
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: VOOL Version & Model Provider
-      description: Shown in the bottom runtime status bar (e.g., 1.0.0-goblin / Ollama qwen3.5:9b or OpenRouter)
-      placeholder: "v1.0 Goblin · Local Ollama (qwen3.5:9b)"
+      description: Shown in the bottom runtime status bar (e.g., v1.1.4 Goblin · VOOL Spark Cloud, Local Ollama qwen3.5:9b, or OpenRouter)
+      placeholder: "v1.1.4 Goblin · Local Ollama (qwen3.5:9b)"
     validations:
       required: true
   - type: textarea

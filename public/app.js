@@ -7,6 +7,8 @@ import { mountVoolSparkGiftUi } from '/vool_gift_ui.js';
 import { isLegacyQwen25CoderModel, renderLegacyQwen25UpgradeNudge, renderLocalGearChoicesSection } from '/vool_local_gear.js';
 import { createUpdateNotifierController } from '/vool_update_notifier.js';
 import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, renderCpQrSvg } from '/vool_qr_and_resizers.js';
+import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
+import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
 const STORAGE_DISCLOSURE_KEY = 'vool_forge_disclosure_v1';
@@ -195,7 +197,7 @@ function saveVoolCardEdits() {
   } catch {}
 }
 const state = {
-  providerModels: { ollama: [], local_openai: [], openrouter: [], vool_cloud: [] }, runningModels: [], ollamaOk: false, ollamaError: null,
+  providerModels: { ollama: [], local_openai: [], openrouter: [], vool_cloud: [] }, providerModelsFetched: { ollama: false, local_openai: false, openrouter: false, vool_cloud: false }, bootCompleted: false, optimisticTurnsByChat: {}, runningModels: [], ollamaOk: false, ollamaError: null,
   ollamaUrl: '', ollamaVersion: null, localOpenAiOk: false, localOpenAiError: null,
   localOpenAiUrl: 'http://127.0.0.1:1234/v1', openRouterConfigured: false, openRouterError: null,
   voolCloudConfigured: false, voolCloudError: null, voolCloudPass: null, voolCloudWallets: [], voolCloudSelectedTier: 'pro', voolCloudCustomAmountUsdc: 55, voolCloudCustomConfig: null, voolCloudIntent: null, hardwareAdvice: null,
@@ -346,7 +348,7 @@ const els = {
   helpFaqToggleAllBtn: $id('help-faq-toggle-all-btn'), helpFaqCats: $id('help-faq-cats'), helpFaqAccordion: $id('help-faq-accordion'),
   bugReportScope: $id('bug-report-scope'), bugReportTitle: $id('bug-report-title'), bugReportNotes: $id('bug-report-notes'),
   bugReportPreview: $id('bug-report-preview'), bugReportRefreshBtn: $id('bug-report-refresh-btn'), bugReportStatus: $id('bug-report-status'),
-  bugReportCopyBtn: $id('bug-report-copy-btn'), bugReportPrivateGhLink: $id('bug-report-private-gh-link'), bugReportSubmitBtn: $id('bug-report-submit-btn'),
+  bugReportCopyBtn: $id('bug-report-copy-btn'), bugReportPublicGhLink: $id('bug-report-public-gh-link'), bugReportPrivateGhLink: $id('bug-report-private-gh-link'), bugReportSubmitBtn: $id('bug-report-submit-btn'),
 };
 if (IS_WINDOWS_UI) els.shortcutImportMacosBtn?.classList.add('hidden');
 const HELP_TOPICS = {
@@ -4590,6 +4592,7 @@ function buildTurnElement(turn) {
   const group = document.createElement('article');
   group.className = 'turn-group';
   group.dataset.turnId = turn.id;
+  if (turn.client_request_id) group.dataset.clientMsgId = String(turn.client_request_id);
   if (turn.seq != null) group.dataset.turnSeq = String(turn.seq);
   const userWrap = document.createElement('div');
   userWrap.className = 'msg-user-wrap';
@@ -4996,7 +4999,15 @@ function buildTurnElement(turn) {
     const sum = document.createElement('summary');
     sum.className = 'error-disclosure-summary';
     sum.appendChild(
-      makeEl('span', { className: 'error-disclosure-badge' }, turn.status === 'cancelled' ? 'Cancelled' : 'Error'),
+      makeEl(
+        'span',
+        { className: 'error-disclosure-badge' },
+        turn.status === 'cancelled'
+          ? 'Cancelled'
+          : turn.error_code === 'execution_uncertain_on_restart' || turn.error_code === 'interrupted_on_restart'
+            ? 'Warning'
+            : 'Error',
+      ),
     );
     const rawMsg = String(turn.error_message).replace(/\s+/g, ' ').trim();
     const previewMsg = rawMsg.length > 96 ? `${rawMsg.slice(0, 93)}…` : rawMsg;
@@ -7315,50 +7326,51 @@ function renderTranscript({ preserveScroll = false, restoreSavedScroll = false }
   const prevScrollTop = els.messagesScroll ? els.messagesScroll.scrollTop : 0;
   const wasDetached = preserveScroll && state.userDetachedScroll;
   const savedScroll = restoreSavedScroll && state.activeChatId ? state.scrollByChat[state.activeChatId] : null;
-  els.messagesInner.textContent = '';
   const showSetupAdvisor = isZeroModelSetupState();
-  const gpuSpillBanner = buildGpuSpilloverBanner();
-  if (gpuSpillBanner) {
-    els.messagesInner.appendChild(gpuSpillBanner);
-  }
-  const legacyQwenBanner = buildLegacyQwen25UpgradeBanner();
-  if (legacyQwenBanner) {
-    els.messagesInner.appendChild(legacyQwenBanner);
-  }
-  if (!showSetupAdvisor && (state.setupPullInFlight || state.setupPullQueue.length > 0)) {
-    const bgPull = buildPullProgressBox();
-    if (bgPull) els.messagesInner.appendChild(bgPull);
-  }
+  const topNodes = [
+    buildGpuSpilloverBanner(),
+    buildLegacyQwen25UpgradeBanner(),
+    !showSetupAdvisor && (state.setupPullInFlight || state.setupPullQueue.length > 0) ? buildPullProgressBox() : null,
+  ].filter(Boolean);
   if (!state.turns.length) {
-    if (showSetupAdvisor) {
-      els.messagesInner.appendChild(buildHardwareSetupCard());
-    } else {
-      const empty = document.createElement('div');
-      empty.className = 'empty-state';
-      empty.append(
-        makeEl('span', { className: 'empty-kicker' }, 'VOOL FORGE BENCH // LOCAL-FIRST WORKBENCH'),
-        makeEl('h2', {}, 'Ready when you are.'),
-        makeEl(
-          'p',
-          {},
-          state.ollamaOk || state.localOpenAiOk
-            ? 'Ask a question, attach files, or work inside your bound workspace with explicit approvals and runtime receipts.'
-            : 'Start local Ollama (:11434) or LM Studio (:1234/v1) and click Refresh — or configure an optional OpenRouter key in Settings.',
-        ),
-      );
-      els.messagesInner.appendChild(empty);
-    }
+    const emptyNode = showSetupAdvisor
+      ? buildHardwareSetupCard()
+      : (() => {
+          const empty = document.createElement('div');
+          empty.className = 'empty-state';
+          empty.append(
+            makeEl('span', { className: 'empty-kicker' }, 'VOOL FORGE BENCH // LOCAL-FIRST WORKBENCH'),
+            makeEl('h2', {}, 'Ready when you are.'),
+            makeEl(
+              'p',
+              {},
+              state.ollamaOk || state.localOpenAiOk
+                ? 'Ask a question, attach files, or work inside your bound workspace with explicit approvals and runtime receipts.'
+                : 'Start local Ollama (:11434) or LM Studio (:1234/v1) and click Refresh — or configure an optional OpenRouter key in Settings.',
+            ),
+          );
+          return empty;
+        })();
+    reconcileTranscriptContainer({ container: els.messagesInner, topNodes, turns: [], emptyNodes: [emptyNode] });
     state.userDetachedScroll = false;
     updateJumpLatestVisibility();
     renderCloudChatMeter();
     return;
   }
-  for (const turn of state.turns) {
-    els.messagesInner.appendChild(buildTurnElement(turn));
-  }
-  if (showSetupAdvisor) {
-    els.messagesInner.appendChild(buildHardwareSetupCard());
-  }
+  const latestChatTurn = state.turns[state.turns.length - 1] || null;
+  const chatRunning = isChatRunning(state.activeChatId);
+  const pendingPlanIds = new Set((state.pendingPlans || []).map((p) => p?.id).filter(Boolean));
+  const uiLang = getActiveUiLanguage();
+  const sparkState = getVoolSparkFactState();
+  reconcileTranscriptContainer({
+    container: els.messagesInner,
+    topNodes,
+    turns: state.turns,
+    bottomNodes: showSetupAdvisor ? [buildHardwareSetupCard()] : [],
+    buildTurnNode: (turn) => buildTurnElement(turn),
+    isInteractingWithNode: (node) => isUserInteractingInsideNode(node),
+    computeDigest: (turn) => computeTurnDigestFromAppState(turn, state, { latestChatTurn, chatRunning, pendingPlanIds, uiLang, sparkState }),
+  });
   renderCloudChatMeter();
   if (savedScroll && savedScroll.detached && Number.isFinite(savedScroll.top)) {
     const maxScroll = Math.max(0, els.messagesScroll.scrollHeight - els.messagesScroll.clientHeight);
@@ -7448,6 +7460,7 @@ async function loadProviderModels(provider, { refresh = false } = {}) {
 }
 async function refreshModels(forceRefresh = false, providerOverride = null) {
   const prov = providerOverride || activeProvider();
+  if (state.providerModelsFetched) state.providerModelsFetched[prov] = true;
   try {
     const data = await api(`/api/models?provider=${encodeURIComponent(prov)}${forceRefresh ? '&refresh=1' : ''}`);
     state.milestoneBEnabled = Boolean(data.milestone_b_enabled);
@@ -7626,7 +7639,11 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   }
   state.activeChat = activeData.chat;
   state.configuredIdentity = activeData.configured_identity || { assistant_name: null, user_name: null };
-  state.turns = activeData.turns || [];
+  state.turns = mergeInFlightOptimisticTurns({
+    serverTurns: activeData.turns || [],
+    optimisticMap: state.optimisticTurnsByChat,
+    chatId: targetChatId,
+  });
   for (const tr of state.turns) {
     state.turnFeedback[tr.id] = tr.feedback || null;
     state.turnFeedbackReason[tr.id] = tr.feedback_reason || null;
@@ -7702,6 +7719,18 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
     await refreshModels(false, 'openrouter');
   } else if (state.activeChat.provider === 'vool_cloud' && state.providerModels.vool_cloud.length === 0) {
     await refreshModels(false, 'vool_cloud');
+  } else if (
+    state.bootCompleted &&
+    (state.activeChat.provider === 'ollama' || state.activeChat.routing_mode === 'vool_hybrid') &&
+    !state.providerModelsFetched?.ollama
+  ) {
+    await refreshModels(false, 'ollama');
+  } else if (
+    state.bootCompleted &&
+    state.activeChat.provider === 'local_openai' &&
+    !state.providerModelsFetched?.local_openai
+  ) {
+    await refreshModels(false, 'local_openai');
   }
   renderExplorer();
   renderModelSelector();
@@ -10400,6 +10429,18 @@ function handleServerEvent(eventName, payload) {
       global_queue_position: null,
       resource_key: payload.resource_key || null,
     };
+    if (payload.turn_id) {
+      adoptServerTurnIdInState({
+        turns: chatId === state.activeChatId ? state.turns : null,
+        optimisticMap: state.optimisticTurnsByChat,
+        chatId,
+        clientRequestId: payload.client_request_id || null,
+        serverTurnId: payload.turn_id,
+        attachmentsByTurn: state.attachmentsByTurn,
+        expandedThinkingKeys: state.expandedThinkingKeys,
+        container: chatId === state.activeChatId ? els.messagesInner : null,
+      });
+    }
     const prevLt = state.liveTurnsByChat[chatId];
     const dbTurn = chatId === state.activeChatId ? state.turns.find((t) => t.id === payload.turn_id) : null;
     const keepPrior = Boolean(payload.continuation_append || payload.continuation_resume);
@@ -10687,6 +10728,30 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
     renderPendingAttachments();
   }
   setBanner('');
+  const canOptimisticInsert =
+    !retryFromTurnId &&
+    !isChatRunning(chatId) &&
+    !hasPendingApprovalOwner() &&
+    !isChatQueuedForSlot(chatId) &&
+    !isZeroModelSetupState();
+  if (canOptimisticInsert) {
+    const effText = text || 'Please inspect the attached file(s).';
+    const optTurn = createOptimisticTurnRecord({
+      clientRequestId,
+      chatId,
+      seq: (state.turns?.length || 0) + 1,
+      userText: effText,
+      provider: activeProvider(),
+      requestedModel: state.activeChat?.selected_model || els.modelSelect?.value || null,
+    });
+    if (!state.optimisticTurnsByChat[chatId]) state.optimisticTurnsByChat[chatId] = {};
+    state.optimisticTurnsByChat[chatId][clientRequestId] = { turn: optTurn, adoptedTurnId: null };
+    if (submittedAttObjs.length > 0) {
+      state.attachmentsByTurn[clientRequestId] = submittedAttObjs.slice();
+    }
+    state.turns.push(optTurn);
+    renderTranscript({ preserveScroll: false });
+  }
   try {
     const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/messages`, {
       method: 'POST',
@@ -10721,6 +10786,13 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
     }
     state.queuePausedByChat[chatId] = false;
     if (data.action === 'setup_intercepted') {
+      removeOptimisticTurnFromState({
+        turns: state.activeChatId === chatId ? state.turns : null,
+        optimisticMap: state.optimisticTurnsByChat,
+        chatId,
+        clientRequestId,
+        attachmentsByTurn: state.attachmentsByTurn,
+      });
       state.setupScanResult = data.scan || null;
       if (data.scan?.advice) state.hardwareAdvice = data.scan.advice;
       if (data.connected && data.scan?.ready_provider) {
@@ -10730,6 +10802,27 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
       await syncActiveChat({ preserveScroll: false });
       renderExplorer();
       return;
+    }
+    if (data.action === 'dispatched' && data.turn_id) {
+      adoptServerTurnIdInState({
+        turns: state.activeChatId === chatId ? state.turns : null,
+        optimisticMap: state.optimisticTurnsByChat,
+        chatId,
+        clientRequestId,
+        serverTurnId: data.turn_id,
+        attachmentsByTurn: state.attachmentsByTurn,
+        expandedThinkingKeys: state.expandedThinkingKeys,
+        container: state.activeChatId === chatId ? els.messagesInner : null,
+      });
+    } else if (data.action !== 'dispatched' && canOptimisticInsert) {
+      const removed = removeOptimisticTurnFromState({
+        turns: state.activeChatId === chatId ? state.turns : null,
+        optimisticMap: state.optimisticTurnsByChat,
+        chatId,
+        clientRequestId,
+        attachmentsByTurn: state.attachmentsByTurn,
+      });
+      if (removed && state.activeChatId === chatId) renderTranscript({ preserveScroll: true });
     }
     logDispatchEvent(data.action === 'dispatched' ? 'dispatched' : 'enqueued', {
       chatId,
@@ -10749,7 +10842,15 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
       }
     }
   } catch (err) {
+    const rolledBack = removeOptimisticTurnFromState({
+      turns: state.activeChatId === chatId ? state.turns : null,
+      optimisticMap: state.optimisticTurnsByChat,
+      chatId,
+      clientRequestId,
+      attachmentsByTurn: state.attachmentsByTurn,
+    });
     if (state.activeChatId === chatId) {
+      if (rolledBack) renderTranscript({ preserveScroll: true });
       if (textOverride === null && state.draftRevision === acceptedDraftRev && !els.composerInput.value) {
         els.composerInput.value = text;
         saveCurrentDraft();
@@ -11518,147 +11619,9 @@ els.clearOpenRouterKeyBtn.addEventListener('click', async () => {
     updateComposerState();
   }
 });
-let bugReportTargetTurnId = null;
-let bugPreviewDebounceTimer = null;
-function setHelpDialogTab(tab = 'faq') {
-  const isBug = tab === 'bug';
-  els.helpTabFaqBtn?.classList.toggle('is-active', !isBug);
-  els.helpTabFaqBtn?.setAttribute('aria-selected', String(!isBug));
-  els.helpTabBugBtn?.classList.toggle('is-active', isBug);
-  els.helpTabBugBtn?.setAttribute('aria-selected', String(isBug));
-  els.helpPanelFaq?.classList.toggle('hidden', isBug);
-  els.helpPanelBug?.classList.toggle('hidden', !isBug);
-}
-async function refreshScrubbedBugReportPreview() {
-  if (!els.bugReportPreview) return;
-  try {
-    const res = await api('/api/support/prepare-bug-report', {
-      method: 'POST',
-      body: JSON.stringify({
-        chat_id: state.activeChatId || '',
-        turn_id: bugReportTargetTurnId || state.turns.at(-1)?.id || '',
-        scope: els.bugReportScope?.value || 'selected_turn',
-        title: els.bugReportTitle?.value || '',
-        description: els.bugReportNotes?.value || '',
-      }),
-    });
-    if (res?.report_markdown) {
-      els.bugReportPreview.value = res.report_markdown;
-    }
-  } catch (err) {
-    if (els.bugReportStatus) els.bugReportStatus.textContent = `Could not prepare preview: ${err?.message || 'error'}`;
-  }
-}
-function openHelpSupportDialog({ tab = 'faq', turnId = null, scope = 'selected_turn' } = {}) {
-  const dlg = els.helpSupportDialog;
-  if (!dlg) return;
-  bugReportTargetTurnId = turnId || state.turns.at(-1)?.id || null;
-  if (els.bugReportScope) {
-    els.bugReportScope.value = state.turns.length === 0 && scope !== 'metadata_only' ? 'metadata_only' : scope;
-  }
-  if (els.bugReportStatus) els.bugReportStatus.textContent = '';
-  if (els.bugReportPrivateGhLink) els.bugReportPrivateGhLink.classList.add('hidden');
-  setHelpDialogTab(tab);
-  if (!dlg.open) dlg.showModal();
-  if (tab === 'bug') {
-    refreshScrubbedBugReportPreview();
-    setTimeout(() => els.bugReportNotes?.focus(), 40);
-  }
-}
-let activeFaqCategory = 'all';
-function syncFaqToggleAllAria() {
-  const acc = els.helpFaqAccordion;
-  const btn = els.helpFaqToggleAllBtn;
-  if (!acc || !btn) return;
-  const visibleItems = [...acc.querySelectorAll(':scope > details.help-faq-item')].filter(
-    (d) => !d.classList.contains('hidden'),
-  );
-  const allOpen = visibleItems.length > 0 && visibleItems.every((d) => d.open);
-  btn.setAttribute('aria-expanded', String(allOpen));
-}
-function filterHelpFaqItems() {
-  const acc = els.helpFaqAccordion;
-  if (!acc) return;
-  const q = String(els.helpFaqSearch?.value || '').trim().toLowerCase();
-  for (const item of acc.querySelectorAll(':scope > details.help-faq-item')) {
-    const cat = item.getAttribute('data-faq-category') || 'all';
-    const catOk = activeFaqCategory === 'all' || cat === activeFaqCategory;
-    const textOk = !q || String(item.textContent || '').toLowerCase().includes(q);
-    const match = catOk && textOk;
-    item.classList.toggle('hidden', !match);
-    if (match && q) item.open = true;
-  }
-  syncFaqToggleAllAria();
-}
+const { openHelpSupportDialog } = mountHelpAndBugReportUi({ els, state, api, t, copyTextSafe, writeClipboardText, setBanner });
 els.topbarLangSelect?.addEventListener('change', () => persistQuickUiLanguage(els.topbarLangSelect.value));
 els.settingsTopLangSelect?.addEventListener('change', () => persistQuickUiLanguage(els.settingsTopLangSelect.value));
-els.helpFaqSearch?.addEventListener('input', () => filterHelpFaqItems());
-els.helpFaqCats?.addEventListener('click', (ev) => {
-  const chip = ev.target.closest('[data-faq-cat]');
-  if (!chip) return;
-  activeFaqCategory = chip.getAttribute('data-faq-cat') || 'all';
-  for (const btn of els.helpFaqCats.querySelectorAll('[data-faq-cat]')) {
-    const active = btn === chip;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  }
-  filterHelpFaqItems();
-});
-els.helpFaqToggleAllBtn?.addEventListener('click', () => {
-  const acc = els.helpFaqAccordion;
-  if (!acc) return;
-  const expand = els.helpFaqToggleAllBtn.getAttribute('aria-expanded') !== 'true';
-  for (const item of acc.querySelectorAll(':scope > details.help-faq-item')) {
-    if (!item.classList.contains('hidden')) item.open = expand;
-  }
-  syncFaqToggleAllAria();
-});
-els.helpFaqAccordion?.addEventListener('toggle', () => syncFaqToggleAllAria(), { capture: true });
-els.helpSupportCloseX?.addEventListener('click', () => els.helpSupportDialog?.close('close'));
-els.helpTabFaqBtn?.addEventListener('click', () => setHelpDialogTab('faq'));
-els.helpTabBugBtn?.addEventListener('click', () => {
-  setHelpDialogTab('bug');
-  refreshScrubbedBugReportPreview();
-});
-els.bugReportScope?.addEventListener('change', () => refreshScrubbedBugReportPreview());
-els.bugReportRefreshBtn?.addEventListener('click', () => refreshScrubbedBugReportPreview());
-const scheduleBugPreviewRefresh = () => {
-  if (bugPreviewDebounceTimer) clearTimeout(bugPreviewDebounceTimer);
-  bugPreviewDebounceTimer = setTimeout(() => refreshScrubbedBugReportPreview(), 280);
-};
-els.bugReportTitle?.addEventListener('input', scheduleBugPreviewRefresh);
-els.bugReportNotes?.addEventListener('input', scheduleBugPreviewRefresh);
-els.bugReportCopyBtn?.addEventListener('click', () => {
-  copyTextSafe(els.bugReportPreview?.value || '', els.bugReportCopyBtn);
-});
-els.bugReportSubmitBtn?.addEventListener('click', async () => {
-  if (!els.bugReportPreview?.value.trim()) return;
-  els.bugReportSubmitBtn.disabled = true;
-  if (els.bugReportStatus) els.bugReportStatus.textContent = 'Scrubbing & submitting private report…';
-  try {
-    const res = await api('/api/support/submit-bug-report', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: els.bugReportTitle?.value || 'VOOL Bug Report',
-        report_markdown: els.bugReportPreview.value,
-      }),
-    });
-    if (res?.sanitized_markdown) els.bugReportPreview.value = res.sanitized_markdown;
-    if (res?.private_github_advisory_url && els.bugReportPrivateGhLink) {
-      els.bugReportPrivateGhLink.href = res.private_github_advisory_url;
-      els.bugReportPrivateGhLink.classList.remove('hidden');
-    }
-    if (els.bugReportStatus) {
-      els.bugReportStatus.textContent = res?.delivered_remote
-        ? `✓ Sent privately to VOOL Team triage (#${res.report_id}). Visible only to VOOL team.`
-        : `✓ Saved scrubbed report (${res.saved_filename}) — click "🔒 Open Private Team Ticket on GitHub" to deliver directly to VOOL maintainers (private, never public).`;
-    }
-  } catch (err) {
-    if (els.bugReportStatus) els.bugReportStatus.textContent = `✗ ${err?.message || 'Submission failed'}`;
-  } finally {
-    els.bugReportSubmitBtn.disabled = false;
-  }
-});
 async function savePendingSettingsSearchKeyInput() {
   const val = els.searchKeyInput?.value.trim() || '';
   if (!val) return false;
@@ -12949,22 +12912,32 @@ async function boot() {
     // Every other request would fail the same way without the session cookie.
     if (err.errorCode === 'unauthorized') { showSignedOutBanner(); return; }
   }
-  await refreshModels(false, 'ollama');
-  if (
-    state.settings?.default_provider === 'local_openai' ||
-    !state.ollamaOk ||
-    (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length === 0
-  ) {
-    await refreshModels(false, 'local_openai').catch(() => {});
-  }
-  if (state.openRouterConfigured) {
-    refreshModels(false, 'openrouter').catch(() => {});
-  }
-  loadExtensionsPanel().catch(() => {});
   const liveUrlParams = new URLSearchParams(window.location.search);
   const requestedChatId = liveUrlParams.get('chat') || loadSelectedChatId();
   ensureDemoQueueForF18('chat_f18_streaming_cancel_queue');
   await loadChats({ selectId: requestedChatId || null });
+  const bootDefaultProv = state.settings?.default_provider || 'ollama';
+  const hasActiveHybridChat = (state.chats || []).some((c) => !c.archived && c.routing_mode === 'vool_hybrid');
+  const needsOllamaOnBoot = bootDefaultProv === 'ollama' || hasActiveHybridChat;
+  if (needsOllamaOnBoot && !state.providerModelsFetched.ollama) {
+    await refreshModels(false, 'ollama');
+  }
+  if (
+    (bootDefaultProv === 'local_openai' ||
+      (needsOllamaOnBoot &&
+        (!state.ollamaOk || (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length === 0))) &&
+    !state.providerModelsFetched.local_openai
+  ) {
+    await refreshModels(false, 'local_openai').catch(() => {});
+  }
+  if (bootDefaultProv === 'vool_cloud' && !state.providerModelsFetched.vool_cloud) {
+    refreshModels(false, 'vool_cloud').catch(() => {});
+  }
+  if ((bootDefaultProv === 'openrouter' || state.openRouterConfigured) && !state.providerModelsFetched.openrouter) {
+    refreshModels(false, 'openrouter').catch(() => {});
+  }
+  state.bootCompleted = true;
+  loadExtensionsPanel().catch(() => {});
   updateNotifier.scheduleBackgroundUpdateChecks();
   connectEventStream();
   refreshNotifications().catch(() => {});

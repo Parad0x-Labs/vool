@@ -484,31 +484,127 @@ async function streamDownloadToFile({ url, destPath, label, fetchImpl = globalTh
   }
 }
 
+const WIN_DRIVE_MEDIA_TTL_MS = 300_000;
+const WIN_DRIVE_MEDIA_PS_CMD =
+  '$m=@{}; Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { $m[[string]$_.DeviceId] = $_.MediaType }; Get-Partition -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { $t = $m[[string]$_.DiskNumber]; if ($t) { "$($_.DriveLetter):=$t" } }';
 let _winDriveMediaCache = { at: 0, map: null };
+let _winDriveMediaInflight = null;
+let _winDriveMediaAbort = null;
+let _winDriveMediaTestHooks = null;
 
 export const SLOW_HDD_MODEL_WARNING_CORE =
   'Spinning HDD selected — model cold loads take ~60–115s vs ~14s on SSD. Switch to SSD for 5× faster startup.';
 
-export function probeWindowsDriveMediaTypes({ refresh = false } = {}) {
-  if (process.platform !== 'win32') return {};
+function parseWindowsDriveMediaStdout(out) {
+  const map = {};
+  for (const line of String(out || '').split(/\r?\n/)) {
+    const m = line.trim().match(/^([A-Za-z]):=(.+)$/);
+    if (m) map[`${m[1].toUpperCase()}:`] = m[2].trim().toUpperCase();
+  }
+  return map;
+}
+
+function resolveWindowsPowerShellExecutable() {
+  const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  const ps = path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return fs.existsSync(ps) ? ps : 'powershell.exe';
+}
+
+export function setWindowsDriveMediaTestHooks(hooks = null) {
+  _winDriveMediaTestHooks = hooks;
+  _winDriveMediaCache = { at: 0, map: null };
+  cancelWindowsDriveMediaProbe();
+}
+
+export function cancelWindowsDriveMediaProbe() {
+  if (_winDriveMediaAbort) {
+    try { _winDriveMediaAbort.abort(); } catch {}
+    _winDriveMediaAbort = null;
+  }
+  _winDriveMediaInflight = null;
+}
+
+export function refreshWindowsDriveMediaTypesAsync({
+  force = false,
+  execFileImpl = null,
+  platform = null,
+  timeoutMs = 3500,
+} = {}) {
+  const effPlatform = platform || _winDriveMediaTestHooks?.platform || process.platform;
+  if (effPlatform !== 'win32') return Promise.resolve({});
   const now = Date.now();
-  if (!refresh && _winDriveMediaCache.map && now - _winDriveMediaCache.at < 30_000) {
+  if (!force && _winDriveMediaCache.map && now - _winDriveMediaCache.at < WIN_DRIVE_MEDIA_TTL_MS) {
+    return Promise.resolve({ ..._winDriveMediaCache.map });
+  }
+  if (_winDriveMediaInflight) return _winDriveMediaInflight;
+
+  const runner = execFileImpl || _winDriveMediaTestHooks?.execFileImpl || execFile;
+  const ac = new AbortController();
+  _winDriveMediaAbort = ac;
+  const psBin = effPlatform === process.platform ? resolveWindowsPowerShellExecutable() : 'powershell.exe';
+  const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_DRIVE_MEDIA_PS_CMD];
+
+  const promise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (mapObj, cacheable) => {
+      if (settled) return;
+      settled = true;
+      if (_winDriveMediaInflight === promise) _winDriveMediaInflight = null;
+      if (_winDriveMediaAbort === ac) _winDriveMediaAbort = null;
+      if (cacheable && !ac.signal.aborted) {
+        _winDriveMediaCache = { at: Date.now(), map: mapObj };
+      }
+      resolve({ ...(mapObj || _winDriveMediaCache.map || {}) });
+    };
+    try {
+      const child = runner(
+        psBin,
+        args,
+        { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, signal: ac.signal },
+        (err, stdout) => {
+          if (err || ac.signal.aborted) {
+            finish(_winDriveMediaCache.map || {}, false);
+            return;
+          }
+          finish(parseWindowsDriveMediaStdout(stdout), true);
+        },
+      );
+      child?.unref?.();
+      child?.stdout?.unref?.();
+      child?.stderr?.unref?.();
+    } catch {
+      finish(_winDriveMediaCache.map || {}, false);
+    }
+  });
+  _winDriveMediaInflight = promise;
+  return promise;
+}
+
+export function probeWindowsDriveMediaTypes({ refresh = false, allowSync = true, platform = null } = {}) {
+  const effPlatform = platform || _winDriveMediaTestHooks?.platform || process.platform;
+  if (effPlatform !== 'win32') return {};
+  const now = Date.now();
+  const isFresh = !refresh && _winDriveMediaCache.map && now - _winDriveMediaCache.at < WIN_DRIVE_MEDIA_TTL_MS;
+  if (isFresh) {
     return { ..._winDriveMediaCache.map };
   }
+  if (!allowSync) {
+    refreshWindowsDriveMediaTypesAsync({ force: Boolean(refresh), platform: effPlatform }).catch(() => {});
+    return _winDriveMediaCache.map ? { ..._winDriveMediaCache.map } : {};
+  }
   try {
-    const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
-    const ps = path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const cmd = '$m=@{}; Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { $m[[string]$_.DeviceId] = $_.MediaType }; Get-Partition -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { $t = $m[[string]$_.DiskNumber]; if ($t) { "$($_.DriveLetter):=$t" } }';
-    const out = execFileSync(fs.existsSync(ps) ? ps : 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3500, windowsHide: true });
-    const map = {};
-    for (const line of String(out || '').split(/\r?\n/)) {
-      const m = line.trim().match(/^([A-Za-z]):=(.+)$/);
-      if (m) map[`${m[1].toUpperCase()}:`] = m[2].trim().toUpperCase();
-    }
-    _winDriveMediaCache = { at: now, map };
+    const syncRunner = _winDriveMediaTestHooks?.execFileSyncImpl || execFileSync;
+    const psBin = effPlatform === process.platform ? resolveWindowsPowerShellExecutable() : 'powershell.exe';
+    const out = syncRunner(
+      psBin,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_DRIVE_MEDIA_PS_CMD],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3500, windowsHide: true },
+    );
+    const map = parseWindowsDriveMediaStdout(out);
+    _winDriveMediaCache = { at: Date.now(), map };
     return { ...map };
   } catch {
-    return {};
+    return _winDriveMediaCache.map ? { ..._winDriveMediaCache.map } : {};
   }
 }
 
@@ -548,6 +644,7 @@ export function listAvailableModelStorageDrives({
   activeModelsDir = undefined,
   listDrives = null,
   driveMediaTypes = null,
+  allowSyncMediaProbe = true,
   readFreeBytes = readFreeDiskBytesSafe,
   posixMounts = null,
   minRecommendedFreeBytes = 10 * 1024 ** 3,
@@ -557,7 +654,7 @@ export function listAvailableModelStorageDrives({
     env,
     profileDir,
     activeModelsDir,
-    liveWinRegistry: listDrives === null && driveMediaTypes === null,
+    liveWinRegistry: listDrives === null && driveMediaTypes === null && allowSyncMediaProbe !== false,
   });
   const entries = [];
   if (platform === 'win32') {
@@ -568,7 +665,7 @@ export function listAvailableModelStorageDrives({
         });
     const rawMedia = driveMediaTypes && typeof driveMediaTypes === 'object'
       ? Object.fromEntries(Object.entries(driveMediaTypes).map(([k, v]) => [`${String(k).replace(/[\\/:]+$/, '').toUpperCase()}:`, v]))
-      : listDrives === null ? probeWindowsDriveMediaTypes() : {};
+      : listDrives === null ? probeWindowsDriveMediaTypes({ allowSync: allowSyncMediaProbe, platform }) : {};
     const curDrive = /^[A-Za-z]:/.test(currentModelsDir) ? `${currentModelsDir[0].toUpperCase()}:` : '';
     for (const d of letters) {
       const rootPath = `${d}\\`;
@@ -1006,6 +1103,13 @@ export async function scanLocalSetup({ ollama, config = {}, settings = {}, inclu
     persistedModelsDir ||
     installedApps.find((a) => a.ollama_models_dir)?.ollama_models_dir ||
     undefined;
+  if (!Array.isArray(storageDrivesOverride) && advice.hardware.platform === 'win32' && !fsRootsOverride?.storageDrivesOpts?.driveMediaTypes) {
+    if (isExplicitScan) {
+      await refreshWindowsDriveMediaTypesAsync({ platform: advice.hardware.platform }).catch(() => {});
+    } else {
+      refreshWindowsDriveMediaTypesAsync({ platform: advice.hardware.platform }).catch(() => {});
+    }
+  }
   const storageDrives = Array.isArray(storageDrivesOverride)
     ? storageDrivesOverride.map((d) => ({
         ...d,
@@ -1015,6 +1119,7 @@ export async function scanLocalSetup({ ollama, config = {}, settings = {}, inclu
         platform: advice.hardware.platform,
         profileDir: config.profileDir || null,
         activeModelsDir: detectedModelsDir,
+        allowSyncMediaProbe: false,
         ...(fsRootsOverride?.storageDrivesOpts || {}),
       });
   const activeModelsDir = detectedModelsDir || storageDrives.find((d) => d.is_active)?.models_dir || null;

@@ -210,10 +210,12 @@ export class OllamaClient {
     }
   }
 
-  async getVersion(timeoutMs = 3000) {
+  async getVersion(timeoutMs = 3000, { signal = null } = {}) {
+    const timeoutSig = AbortSignal.timeout(timeoutMs);
+    const effSignal = signal ? AbortSignal.any([timeoutSig, signal]) : timeoutSig;
     const res = await fetch(`${this.baseUrl}/api/version`, {
       headers: OLLAMA_UA_HEADERS,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: effSignal,
     });
     if (!res.ok) throw new Error(`Ollama /api/version returned HTTP ${res.status}`);
     const data = await res.json();
