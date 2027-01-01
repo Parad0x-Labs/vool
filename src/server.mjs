@@ -54,6 +54,7 @@ import { ContinuityO1Manager } from './lab/continuity_o1.mjs';
 import { ExtensionError, ExtensionManager, normalizeExtensionId } from './extensions.mjs';
 import {
   buildHardwareSetupAdvice,
+  cancelWindowsDriveMediaProbe,
   detectActiveModelsDriveWarning,
   detectInstalledLocalApps,
   discoverExistingApiKeys,
@@ -77,8 +78,10 @@ import {
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
 import { computeHardwareEnvelope, invalidateCachedHostGpuProbe, readFreeDiskBytesSafe } from './local/compute_envelope.mjs';
+import { createHealthzOllamaProbe, shouldAutoStartOllamaOnBoot } from './local/healthz_ollama_probe.mjs';
 import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
+import { handleBugReportRoutes } from './routes/bug_report_routes.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
 import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
 import { handleVoolCloudGiftRoutes } from './routes/vool_cloud_gift_routes.mjs';
@@ -294,13 +297,17 @@ export function createGoblinServer(overrides = {}) {
   const isTestEphemeral = Number(config.port) === 0 && !(isTauriDesktopShell && !process.env.NODE_TEST_CONTEXT && overrides.env?.GOBLIN_DESKTOP_SHELL === undefined);
   let runtimeRef = null;
   const ollama = new OllamaClient(config.ollamaUrl);
+  const healthzOllamaProbe = createHealthzOllamaProbe({
+    ollama,
+    getOllamaUrl: () => ollama.baseUrl || config.ollamaUrl,
+  });
   let _ollamaWakeInFlight = null;
   ollama.autoStartEngineFn = async ({ signal = null } = {}) => {
     if ((isTestEphemeral && !overrides.allowScanAutoStart) || (!(process.env.NODE_TEST_CONTEXT && overrides.allowScanAutoStart) && !/:11434(?:\/|$)/.test(String(config.ollamaUrl || '')))) return false;
     if (_ollamaWakeInFlight) return _ollamaWakeInFlight;
     _ollamaWakeInFlight = (async () => {
       try {
-        if ((await ollama.checkHealth()).ok) return true;
+        if ((await ollama.checkHealth()).ok) { healthzOllamaProbe.invalidate(); return true; }
         const apps = detectInstalledLocalApps({ profileDir: config.profileDir, fsRootsOverride: overrides.setupFsRootsOverride || null });
         if (!apps.some((a) => a.engine === 'ollama')) return false;
         const prefDir = readPersistedPreferredModelsDir(config.profileDir);
@@ -308,7 +315,7 @@ export function createGoblinServer(overrides = {}) {
         if (!started.started) return false;
         for (let i = 0, max = process.platform === 'win32' ? 90 : 45; i < max && !signal?.aborted; i += 1) {
           await new Promise((r) => setTimeout(r, 280));
-          if ((await ollama.checkHealth()).ok) { invalidateCachedHostGpuProbe(); ollama.clearRuntimeCtxCaps(); runtimeRef?.emitGlobalEvent?.('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl }); return true; }
+          if ((await ollama.checkHealth()).ok) { healthzOllamaProbe.invalidate(); invalidateCachedHostGpuProbe(); ollama.clearRuntimeCtxCaps(); runtimeRef?.emitGlobalEvent?.('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl }); return true; }
         }
         return false;
       } catch { return false; } finally { _ollamaWakeInFlight = null; }
@@ -772,14 +779,8 @@ export function createGoblinServer(overrides = {}) {
         if (!isLoopbackHostHeader(req.headers.host)) {
           return sendJson(res, 403, { error: 'Forbidden Host header: only loopback requests are allowed.', error_code: 'forbidden_host' });
         }
-        let ollamaVersion = null;
-        let ollamaReachable = false;
-        try {
-          ollamaVersion = await ollama.getVersion(1500);
-          ollamaReachable = true;
-        } catch {
-          ollamaReachable = false;
-        }
+        const deepHealthProbe = url.searchParams.get('deep') === '1' || url.searchParams.get('deep') === 'true';
+        const { reachable: ollamaReachable, version: ollamaVersion } = await healthzOllamaProbe.probe({ deep: deepHealthProbe });
         const boundAddr = server.address();
         const boundPort = typeof boundAddr === 'object' && boundAddr ? boundAddr.port : config.port;
         const authedHealthz = !requireSessionAuth || isValidSessionRequest(req, sessionToken);
@@ -1004,7 +1005,7 @@ export function createGoblinServer(overrides = {}) {
         const persistedDir = readPersistedPreferredModelsDir(config.profileDir);
         const rawDrives = Array.isArray(overrides.storageDrivesOverride)
           ? overrides.storageDrivesOverride.map((d) => ({ ...d, ...(persistedDir ? { is_active: String(d.models_dir || '').toLowerCase() === String(persistedDir).toLowerCase() } : {}) }))
-          : listAvailableModelStorageDrives({ platform: targetPlatform, profileDir: config.profileDir, activeModelsDir: persistedDir || undefined, ...(overrides.setupFsRootsOverride?.storageDrivesOpts || {}) });
+          : listAvailableModelStorageDrives({ platform: targetPlatform, profileDir: config.profileDir, activeModelsDir: persistedDir || undefined, allowSyncMediaProbe: false, ...(overrides.setupFsRootsOverride?.storageDrivesOpts || {}) });
         const activeDir = persistedDir || rawDrives.find((d) => d.is_active)?.models_dir || null;
         if (!config._activeOllamaModelsDir && activeDir) config._activeOllamaModelsDir = activeDir;
         return { storage_drives: rawDrives, active_models_dir: activeDir, active_models_drive_warning: detectActiveModelsDriveWarning({ storageDrives: rawDrives, activeModelsDir: activeDir, platform: targetPlatform }) };
@@ -1063,6 +1064,7 @@ export function createGoblinServer(overrides = {}) {
         }
         if (scan.engines?.ollama?.reachable && scan.engines.ollama.url && config.ollamaUrl !== scan.engines.ollama.url) {
           config.ollamaUrl = scan.engines.ollama.url;
+          healthzOllamaProbe.invalidate();
         }
         let updatedChat = null;
         if (scan.ready && body?.auto_connect !== false) {
@@ -1629,7 +1631,7 @@ export function createGoblinServer(overrides = {}) {
               onProgress: (p) => emitPull('progress', { model: rawModel, ...p }),
               ...bootOpts,
             });
-            if (bootRes?.url) config.ollamaUrl = bootRes.url;
+            if (bootRes?.url) { config.ollamaUrl = bootRes.url; healthzOllamaProbe.invalidate(); }
             if (effectiveModelsDir) config._activeOllamaModelsDir = effectiveModelsDir;
           }
           emitPull('progress', {
@@ -2134,170 +2136,14 @@ export function createGoblinServer(overrides = {}) {
       }
 
       // ---- Privacy-Scrubbed Private Bug Reporter (Team-Only Triage) ----
-      const scrubTextForBugReport = (rawInput) => {
-        let out = secretStore.redactText(String(rawInput ?? ''));
-        out = out
-          .replace(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g, '[REDACTED_PEM_KEY]')
-          .replace(/\bsk-or-(?:v1-)?[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_OPENROUTER_KEY]')
-          .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_API_KEY]')
-          .replace(/\bBSA[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_BRAVE_KEY]')
-          .replace(/\btvly-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_TAVILY_KEY]')
-          .replace(/\bgh[pousr]_[A-Za-z0-9]{16,}\b/g, '[REDACTED_GITHUB_TOKEN]')
-          .replace(/\b\d{7,12}:[A-Za-z0-9_-]{24,}\b/g, '[REDACTED_TELEGRAM_TOKEN]')
-          .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
-          .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, 'Bearer [REDACTED_TOKEN]')
-          .replace(/\bvool_c[ps]_[A-Za-z0-9]{16,}\b/g, '[REDACTED_CLOUD_PASS]').replace(/\bVOOL-GIFT-[A-Za-z0-9-]{20,45}\b/gi, '[REDACTED_GIFT_CODE]');
-        const home = os.homedir();
-        if (home && home.length > 2) out = out.split(home).join('~');
-        try {
-          const uname = os.userInfo()?.username || '';
-          if (uname.length >= 3 && !/^(?:root|user|admin|test)$/i.test(uname)) {
-            out = out.replace(new RegExp(uname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<USER>');
-          }
-        } catch {}
-        try {
-          const hname = os.hostname() || '';
-          if (hname.length >= 4 && !/^localhost$/i.test(hname)) {
-            out = out.replace(new RegExp(hname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<HOST>');
-          }
-        } catch {}
-        out = out
-          .replace(/\/Users\/[^/\s"'`)\]:]+/g, '/Users/<USER>')
-          .replace(/\/home\/[^/\s"'`)\]:]+/g, '/home/<USER>')
-          .replace(/[A-Za-z]:\\Users\\[^\\\s"'`)\]:]+/g, 'C:\\Users\\<USER>')
-          .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
-          .replace(/(?:\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, '[REDACTED_PHONE]')
-          .replace(/\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
-        const GENERIC_WORDS = new Set(['dark', 'light', 'auto', 'fast', 'true', 'false', 'english', 'brief', 'short', 'concise', 'ollama', 'openrouter', 'standard', 'yolo']);
-        const personalTokens = new Set();
-        for (const entry of memory.listActive(config.ownerId) || []) {
-          const k = String(entry.key || '').toLowerCase();
-          const v = String(entry.value || '').trim();
-          if (v.length >= 4 && !GENERIC_WORDS.has(v.toLowerCase())) personalTokens.add(v);
-          if (/(?:name|surname|owner|person|user|author|founder|email|company|address|city|phone|handle)/.test(k)) {
-            for (const tok of v.split(/[\s,;/|()]+/)) {
-              const cleanTok = tok.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
-              if (cleanTok.length >= 3 && !GENERIC_WORDS.has(cleanTok.toLowerCase())) personalTokens.add(cleanTok);
-            }
-          }
-        }
-        for (const tok of Array.from(personalTokens).sort((a, b) => b.length - a.length)) {
-          const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const re = /^\w+$/.test(tok) ? new RegExp(`\\b${esc}\\b`, 'gi') : new RegExp(esc, 'gi');
-          out = out.replace(re, '[REDACTED_PERSONAL]');
-        }
-        return out;
-      };
-      if (method === 'POST' && pathname === '/api/support/prepare-bug-report') {
-        const body = await readJsonBody(req).catch(() => ({}));
-        const scope = ['selected_turn', 'all_chat', 'metadata_only'].includes(body.scope) ? body.scope : 'selected_turn';
-        const chatId = typeof body.chat_id === 'string' ? body.chat_id.trim() : '';
-        const reqTurnId = typeof body.turn_id === 'string' ? body.turn_id.trim() : '';
-        const userTitle = scrubTextForBugReport(String(body.title || '').trim()).slice(0, 140);
-        const userNotes = scrubTextForBugReport(String(body.description || '').trim()).slice(0, 3000);
-        const curSettings = db.getSettings();
-        const chat = chatId ? db.getChat(chatId) : null;
-        const turns = chat ? db.listTurns(chat.id) : [];
-        const lines = [
-          `# VOOL Private Bug Report${userTitle ? `: ${userTitle}` : ''}`,
-          '',
-          '> Visibility: **PRIVATE TEAM TRIAGE ONLY** (personal names, local paths, emails, and API keys auto-scrubbed locally before review).',
-          '',
-          '## 1. What Happened',
-          userNotes || '_(Describe what went wrong or felt confusing before submitting)_',
-          '',
-          '## 2. Runtime & Environment',
-          `- VOOL Version: \`${provenance.version}\` (\`${String(provenance.git_commit || '').slice(0, 10)}\`)`,
-          `- Platform: \`${process.platform}-${process.arch}\` · RAM: \`${Math.round(os.totalmem() / 1024 ** 3)} GB\``,
-          `- Active Provider / Model: \`${chat?.provider || curSettings.default_provider || 'ollama'}\` / \`${chat?.selected_model || curSettings.default_model || 'none'}\``,
-          `- Permissions / Think Mode: \`${curSettings.default_permission_mode || 'standard'}\` / \`${curSettings.think_mode || 'auto'}\``,
-          `- Report Scope: \`${scope}\``,
-        ];
-        if (scope !== 'metadata_only' && chat && turns.length > 0) {
-          const pickedTurns =
-            scope === 'selected_turn'
-              ? [turns.find((t) => t.id === reqTurnId) || turns[turns.length - 1]].filter(Boolean)
-              : turns.slice(-12);
-          lines.push('', `## 3. Sanitized ${scope === 'selected_turn' ? 'Selected Message' : 'Chat Context'} (${pickedTurns.length} turn${pickedTurns.length === 1 ? '' : 's'})`);
-          for (const t of pickedTurns) {
-            const tCalls = (db.listToolCallsForTurn(t.id) || []).map(
-              (c) => `${c.tool_name}:${c.status}${c.error_code ? `(${c.error_code})` : ''}`,
-            );
-            lines.push(
-              `### Turn #${t.seq ?? '?'} · status=\`${t.status}\` · model=\`${t.resolved_model || t.requested_model || 'none'}\``,
-              ...(tCalls.length > 0 ? [`- Tool calls: \`${tCalls.join(', ')}\``] : []),
-              ...(t.error_message ? [`- Runtime error: \`${scrubTextForBugReport(t.error_message).slice(0, 400)}\``] : []),
-              `- User: ${scrubTextForBugReport(t.user_text || '').slice(0, 900) || '_(empty)_'}`,
-              `- Assistant: ${scrubTextForBugReport(t.assistant_text || '').slice(0, 1400) || '_(empty)_'}`,
-              '',
-            );
-          }
-        } else {
-          lines.push('', '## 3. Chat Context', '_(No chat messages included — metadata-only report)_');
-        }
-        const reportMarkdown = lines.join('\n').slice(0, 18_000);
-        return sendJson(res, 200, {
-          ok: true,
-          scope,
-          visibility: 'private_team_only',
-          report_markdown: reportMarkdown,
-        });
-      }
-      if (method === 'POST' && pathname === '/api/support/submit-bug-report') {
-        const body = await readJsonBody(req).catch(() => ({}));
-        const cleanTitle = scrubTextForBugReport(String(body.title || 'VOOL Bug Report').trim()).slice(0, 140) || 'VOOL Bug Report';
-        const cleanBody = scrubTextForBugReport(String(body.report_markdown || '').trim()).slice(0, 20_000);
-        if (cleanBody.length < 20) {
-          return sendJson(res, 400, { ok: false, error: 'Bug report content is empty — describe the issue first.' });
-        }
-        const reportId = `bug_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-        const reportsDir = path.join(config.profileDir, 'bug-reports');
-        fs.mkdirSync(reportsDir, { recursive: true, mode: 0o700 });
-        const localFile = path.join(reportsDir, `${reportId}.md`);
-        fs.writeFileSync(localFile, cleanBody + '\n', { encoding: 'utf8', mode: 0o600 });
-        const ingestUrl = String(
-          overrides.bugReportIngestUrl ?? process.env.VOOL_BUG_REPORT_INGEST_URL ?? 'https://vool.dev/api/v1/bug-reports',
-        ).trim();
-        const ingestFetch = overrides.bugReportFetchImpl || (isTestEphemeral ? null : fetch);
-        let deliveredRemote = false;
-        let remoteTicketId = null;
-        if (ingestUrl && ingestFetch) {
-          try {
-            const r = await ingestFetch(ingestUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'User-Agent': `VOOL/${provenance.version}` },
-              body: JSON.stringify({
-                report_id: reportId,
-                version: provenance.version,
-                visibility: 'private_team_only',
-                title: cleanTitle,
-                report_markdown: cleanBody,
-              }),
-              signal: AbortSignal.timeout(4500),
-            });
-            if (r?.ok) {
-              deliveredRemote = true;
-              const j = await r.json().catch(() => ({}));
-              remoteTicketId = j?.ticket_id || reportId;
-            }
-          } catch {
-            deliveredRemote = false;
-          }
-        }
-        const advParams = new URLSearchParams({
-          title: `[Private Bug] ${cleanTitle}`.slice(0, 120),
-          body: cleanBody.slice(0, 6500),
-        });
-        const privateGithubAdvisoryUrl = `https://github.com/Parad0x-Labs/vool/security/advisories/new?${advParams.toString()}`;
-        return sendJson(res, 200, {
-          ok: true,
-          report_id: remoteTicketId || reportId,
-          visibility: 'private_team_only',
-          delivered_remote: deliveredRemote,
-          saved_filename: path.basename(localFile),
-          sanitized_markdown: cleanBody,
-          private_github_advisory_url: privateGithubAdvisoryUrl,
-        });
+      if (
+        (await handleBugReportRoutes({
+          method, pathname, req, res, db, config, overrides, secretStore, memory,
+          provenance, isTestEphemeral, isTauriDesktopShell, readJsonBody, sendJson,
+        })) !== false ||
+        res.writableEnded
+      ) {
+        return;
       }
       if (pathname === '/api/memory') {
         if (method === 'GET') {
@@ -4655,7 +4501,9 @@ export function createGoblinServer(overrides = {}) {
             extensionManager.syncManagedSkillsOnBoot?.();
           } catch {
           }
-          if (!isTestEphemeral) Promise.resolve().then(() => ollama.autoStartEngineFn?.()).catch(() => {});
+          if ((!isTestEphemeral || overrides.allowBootAutoStart) && shouldAutoStartOllamaOnBoot(db)) {
+            Promise.resolve().then(() => ollama.autoStartEngineFn?.()).catch(() => {});
+          }
           if (!isTestEphemeral || overrides.autoProvisionSavedKeys) {
             Promise.resolve()
               .then(async () => {
@@ -4695,6 +4543,8 @@ export function createGoblinServer(overrides = {}) {
       });
     },
     async stop() {
+      healthzOllamaProbe.dispose();
+      cancelWindowsDriveMediaProbe();
       if (followupWatchTimer) clearInterval(followupWatchTimer);
       unsubRuntimeAlerts?.(); for (const tm of approvalPushTimers.values()) clearTimeout(tm); approvalPushTimers.clear();
       if (bootNonceExpiryTimer) {

@@ -1744,6 +1744,7 @@ export class ChatRuntime {
       emit('turn_started', {
         turn_id: turn.id,
         chat_id: chatId,
+        client_request_id: pinnedSubmission?.client_request_id || null,
         seq: turn.seq,
         user_text: effectiveUserText,
         provider: pinnedProvider,

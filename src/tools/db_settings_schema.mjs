@@ -230,9 +230,13 @@ export function buildRestartLifecycleDispositionJson(rawDispJson, planRows = [],
     const parsed = rawDispJson ? JSON.parse(rawDispJson) : {};
     if (parsed && typeof parsed === 'object') disp = parsed;
   } catch {}
+  const tailMsg =
+    reason === 'execution_uncertain_on_restart'
+      ? 'Application restarted while an approved operation was executing — side effects may have partially or fully committed; inspect workspace state and do not blindly replay uncertain mutations.'
+      : 'Application restarted before post-approval synthesis completed — check workspace state and do not blindly repeat already-committed mutations.';
   const lifecycleNote =
     typeof disp.lifecycle_history_note === 'string' && disp.lifecycle_history_note.trim()
       ? disp.lifecycle_history_note
-      : `[System lifecycle receipt: previous turn status=failed (${reason}). ${parts.join(' ')} Application restarted before post-approval synthesis completed — check workspace state and do not blindly repeat already-committed mutations.]`;
+      : `[System lifecycle receipt: previous turn status=failed (${reason}). ${parts.join(' ')} ${tailMsg}]`;
   return JSON.stringify({ record_integrity: disp.record_integrity || 'intact', fulfillment: 'failed', reason, ...disp, lifecycle_history_note: lifecycleNote });
 }
