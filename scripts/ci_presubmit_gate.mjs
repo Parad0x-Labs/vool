@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+/**
+ * VOOL Goblin — Tree-Locked Local CI Presubmit Gate (`0` Red CI Pushes)
+ *
+ * Mirrors `.github/workflows/ci.yml` Jobs 1, 2 & 3 locally and locks the verified
+ * Git tree SHA into `.git/.vool_verified_tree`. Wired into `.git/hooks/pre-push`
+ * and `scripts/export_public_release.mjs` so if even 1 byte is edited after running
+ * tests, `git push` / release export blocks and runs the full CI mirror automatically.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+function fail(msg) {
+  console.error(`\n❌ [VOOL CI PRESUBMIT BLOCKED] ${msg}\n`);
+  process.exit(1);
+}
+
+function getCurrentWorktreeSignature() {
+  const dirty = execFileSync(
+    'git',
+    ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'status', '--porcelain'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  ).trim();
+  if (dirty) return null;
+  return execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+}
+
+function getStampPath() {
+  const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  return path.resolve(REPO_ROOT, gitDir, '.vool_verified_tree');
+}
+
+function runStaticGate() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  if (pkg.dependencies || pkg.devDependencies || pkg.optionalDependencies || pkg.peerDependencies) {
+    fail('package.json must have ZERO npm dependencies');
+  }
+  if (fs.existsSync(path.join(REPO_ROOT, 'node_modules'))) fail('node_modules directory must not exist');
+  if (pkg.license !== 'Apache-2.0') fail(`Expected Apache-2.0 license, got ${pkg.license}`);
+
+  const tauriConf = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'desktop/src-tauri/capabilities/default.json'), 'utf8'));
+  const cargoToml = fs.readFileSync(path.join(REPO_ROOT, 'desktop/src-tauri/Cargo.toml'), 'utf8');
+  const pkgBlock = cargoToml.match(/\[package\]([\s\S]*?)(?:\n\[|$)/);
+  const cargoVer = (pkgBlock && pkgBlock[1].match(/^\s*version\s*=\s*"([^"]+)"/m) || [])[1];
+  if (!cargoVer || cargoVer !== tauriConf.version || cargoVer !== pkg.version) {
+    fail(`Version parity mismatch: Cargo.toml=${cargoVer} tauri.conf.json=${tauriConf.version} package.json=${pkg.version}`);
+  }
+  const depBlock = cargoToml.match(/\n\[dependencies\]([\s\S]*?)(?:\n\[|$)/);
+  const cargoDeps = (depBlock ? depBlock[1] : '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => l.split('=')[0].trim());
+  if (cargoDeps.length > 5) fail(`Cargo direct dependency bloat (${cargoDeps.length}): ${cargoDeps.join(', ')}`);
+
+  for (const reqDoc of ['LICENSE', 'TRADEMARKS.md', 'SECURITY.md', 'README.md']) {
+    if (!fs.existsSync(path.join(REPO_ROOT, reqDoc))) fail(`Missing required public document: ${reqDoc}`);
+  }
+
+  for (const ent of fs.readdirSync(path.join(REPO_ROOT, 'public'), { recursive: true, withFileTypes: true })) {
+    if (!ent.isFile() || !/\.(?:js|mjs|html|css)$/.test(ent.name)) continue;
+    const p = path.join(ent.parentPath || ent.path || path.join(REPO_ROOT, 'public'), ent.name);
+    const txt = fs.readFileSync(p, 'utf8');
+    if (/\.innerHTML\b|insertAdjacentHTML\b|\beval\s*\(|new\s+Function\s*\(/.test(txt)) {
+      fail(`DOM XSS / CSP violation in ${path.relative(REPO_ROOT, p)}`);
+    }
+    if (ent.name.endsWith('.html') && /\bstyle\s*=\s*["']/.test(txt)) {
+      fail(`Inline style="" CSP violation in ${path.relative(REPO_ROOT, p)}`);
+    }
+  }
+
+  const countLines = (relDir) => {
+    const absDir = path.join(REPO_ROOT, relDir);
+    if (!fs.existsSync(absDir)) return 0;
+    let n = 0;
+    for (const ent of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (ent.name === 'target' || ent.name === 'node_modules') continue;
+      const relChild = path.posix.join(relDir, ent.name);
+      const absChild = path.join(absDir, ent.name);
+      if (ent.isDirectory()) n += countLines(relChild);
+      else if (ent.isFile() && /\.(?:mjs|js|cjs|html|css|rs|toml|json|sh)$/.test(ent.name)) {
+        const lines = fs.readFileSync(absChild, 'utf8').split(/\r?\n/).length;
+        if (/^(?:bin\/|src\/(?:cli|tools|cloud|local|routes)\/)/.test(relChild) && lines > 400) {
+          fail(`Modular helper ${relChild} (${lines} lines) exceeds 400-line anti-monolith cap`);
+        }
+        n += lines;
+      }
+    }
+    return n;
+  };
+
+  const shippedLoc =
+    countLines('bin') + countLines('src') + countLines('public') + countLines('desktop/src-tauri/src') + countLines('packaging');
+  if (shippedLoc >= 100_000) fail(`Shipped LOC ${shippedLoc} exceeds 100,000 budget`);
+  return { version: pkg.version, shippedLoc };
+}
+
+function collectTests(dir, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) collectTests(p, out);
+    else if (ent.isFile() && ent.name.endsWith('.test.mjs')) out.push(path.relative(REPO_ROOT, p));
+  }
+  return out;
+}
+
+function runNodeMatrixMirror() {
+  const allTests = collectTests(path.join(REPO_ROOT, 'tests')).sort();
+  const concurrency = Math.max(4, Math.min(8, os.cpus().length));
+  const env = {
+    ...process.env,
+    GOBLIN_SECRET_STORE: 'memory',
+    GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK: '1',
+    GOBLIN_DISABLE_SOUND: '1',
+  };
+  console.log(`[CI-PRESUBMIT] Running all ${allTests.length} recursive test files (--test-concurrency=${concurrency})...`);
+  const fast = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...allTests], {
+    cwd: REPO_ROOT,
+    env,
+    stdio: 'inherit',
+  });
+  if (fast.status !== 0) {
+    fail(`Node 22 stdlib test suite failed (exit=${fast.status}). Fix failing tests before committing/pushing.`);
+  }
+  return allTests.length;
+}
+
+function runCargoGate() {
+  if (process.argv.includes('--skip-cargo')) return;
+  const cargoCheck = spawnSync('cargo', ['test', '--locked', '--manifest-path', 'desktop/src-tauri/Cargo.toml'], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+  if (cargoCheck.status !== 0) {
+    fail(`Rust Tauri ACL / cargo test --locked failed (exit=${cargoCheck.status}).`);
+  }
+}
+
+export function verifyOrRunPresubmitGate({ force = false } = {}) {
+  const treeSha = getCurrentWorktreeSignature();
+  const stampPath = getStampPath();
+  if (!force && treeSha && fs.existsSync(stampPath)) {
+    const stamped = fs.readFileSync(stampPath, 'utf8').trim();
+    if (stamped === treeSha) {
+      console.log(`✅ [CI-PRESUBMIT] Tree ${treeSha.slice(0, 12)} already verified 100% green.`);
+      return { ok: true, cached: true, tree: treeSha };
+    }
+  }
+  const started = Date.now();
+  const staticRes = runStaticGate();
+  const testCount = runNodeMatrixMirror();
+  runCargoGate();
+  const afterTree = getCurrentWorktreeSignature();
+  if (afterTree) {
+    fs.writeFileSync(stampPath, `${afterTree}\n`, 'utf8');
+  }
+  console.log(
+    `✅ [CI-PRESUBMIT] ALL GATES GREEN in ${((Date.now() - started) / 1000).toFixed(1)}s (v${staticRes.version}, shippedLoc=${staticRes.shippedLoc}, testSuites=${testCount}${afterTree ? `, stampedTree=${afterTree.slice(0, 12)}` : ', unstamped-dirty-worktree'})`,
+  );
+  return { ok: true, cached: false, tree: afterTree };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  verifyOrRunPresubmitGate({ force: process.argv.includes('--force') });
+}

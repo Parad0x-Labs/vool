@@ -77,7 +77,7 @@ export function buildSensitiveReadDenyRules({ homeDir = os.homedir(), profileDir
     const rxBase = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/"/g, '\\"');
     lines.push(
       `(deny file-read* file-write* (regex #"^${rxBase}/(goblin\\.sqlite.*|\\.secrets\\.json.*)$"))`,
-      ...['vault', 'skill-data', 'attachments', 'skills'].map((sub) => `(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.posix.join(p, sub))}"))`),
+      ...['vault', 'skill-data', 'attachments', 'skills', 'runtime_overlay', 'updates'].map((sub) => `(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.posix.join(p, sub))}"))`),
     );
   }
   return lines;

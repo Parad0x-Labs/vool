@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -288,7 +288,111 @@ fn resolve_bundled_node_bin() -> Result<PathBuf, String> {
     ))
 }
 
-fn resolve_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
+#[derive(Deserialize)]
+struct RuntimeOverlayMeta {
+    schema: String,
+    version: String,
+    min_binary_version: String,
+}
+
+fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches('v').trim_start_matches('V');
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major: u64 = parts.next()?.parse().ok()?;
+    let minor: u64 = parts.next()?.parse().ok()?;
+    let patch: u64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+fn resolve_default_profile_dir() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("GOBLIN_PROFILE_DIR") {
+        let t = explicit.trim();
+        if !t.is_empty() {
+            return Some(PathBuf::from(t));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(lad) = std::env::var("LOCALAPPDATA") {
+            if !lad.trim().is_empty() {
+                return Some(PathBuf::from(lad).join("VOOL-Goblin").join("profile"));
+            }
+        }
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                return Some(
+                    PathBuf::from(home)
+                        .join("Library")
+                        .join("Application Support")
+                        .join("VOOL-Goblin")
+                        .join("profile"),
+                );
+            }
+        }
+        return None;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            if !xdg.trim().is_empty() {
+                return Some(PathBuf::from(xdg).join("vool-goblin").join("profile"));
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                return Some(
+                    PathBuf::from(home)
+                        .join(".local")
+                        .join("share")
+                        .join("vool-goblin")
+                        .join("profile"),
+                );
+            }
+        }
+        None
+    }
+}
+
+fn resolve_verified_runtime_overlay_dir(bin_ver_str: &str) -> Option<PathBuf> {
+    if std::env::var("GOBLIN_DISABLE_RUNTIME_OVERLAY").ok().as_deref() == Some("1") {
+        return None;
+    }
+    let bin_ver = parse_semver_triple(bin_ver_str)?;
+    let profile_dir = resolve_default_profile_dir()?;
+    let overlay_dir = profile_dir.join("runtime_overlay");
+    let sym = std::fs::symlink_metadata(&overlay_dir).ok()?;
+    if sym.file_type().is_symlink() || !sym.is_dir() {
+        return None;
+    }
+    let meta_path = overlay_dir.join("overlay.verified.json");
+    let meta_raw = std::fs::read_to_string(&meta_path).ok()?;
+    let meta: RuntimeOverlayMeta = serde_json::from_str(&meta_raw).ok()?;
+    if meta.schema != "vool.runtime_overlay.v1" {
+        return None;
+    }
+    let overlay_ver = parse_semver_triple(&meta.version)?;
+    let min_bin_ver = parse_semver_triple(&meta.min_binary_version)?;
+    // If native binary was upgraded >= overlay version (or is incompatible), auto-prune stale overlay
+    if overlay_ver <= bin_ver || bin_ver < min_bin_ver {
+        let _ = std::fs::remove_dir_all(&overlay_dir);
+        return None;
+    }
+    let entry_meta = std::fs::symlink_metadata(overlay_dir.join("src").join("server.mjs")).ok()?;
+    if entry_meta.file_type().is_symlink() || !entry_meta.is_file() {
+        return None;
+    }
+    Some(normalize_windows_verbatim_path(overlay_dir))
+}
+
+fn resolve_bundled_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {
         candidates.push(res_dir.join("resources").join("runtime"));
@@ -331,6 +435,14 @@ fn resolve_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
     ))
 }
 
+fn resolve_runtime_dir(app: &AppHandle) -> Result<(PathBuf, bool), String> {
+    if let Some(overlay) = resolve_verified_runtime_overlay_dir(env!("CARGO_PKG_VERSION")) {
+        return Ok((overlay, true));
+    }
+    let bundled = resolve_bundled_runtime_dir(app)?;
+    Ok((bundled, false))
+}
+
 fn probe_healthz(port: u16, expected_instance_id: &str) -> bool {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(250)) {
@@ -359,8 +471,8 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
         Ok(p) => p,
         Err(e) => { eprintln!("[VOOL Goblin] {}", e); if let Ok(mut info) = state.info.lock() { info.error = Some(e); } return; }
     };
-    let runtime_dir = match resolve_runtime_dir(app) {
-        Ok(p) => p,
+    let (runtime_dir, using_overlay) = match resolve_runtime_dir(app) {
+        Ok(pair) => pair,
         Err(e) => { eprintln!("[VOOL Goblin] {}", e); if let Ok(mut info) = state.info.lock() { info.error = Some(e); } return; }
     };
     let port = match pick_available_loopback_port() {
@@ -383,6 +495,7 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
         .env("GOBLIN_NO_OPEN", "1")
         .env("GOBLIN_DESKTOP_SHELL", "tauri-v2")
         .env("GOBLIN_DESKTOP_BINARY_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("GOBLIN_RUNTIME_OVERLAY_ACTIVE", if using_overlay { "1" } else { "0" })
         .env("GOBLIN_PARENT_PID", std::process::id().to_string())
         .env("GOBLIN_LAUNCH_INSTANCE_ID", &instance_id)
         .env_remove("GOBLIN_SESSION_TOKEN")
@@ -422,6 +535,7 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
         let stderr_tail = Arc::clone(&state.stderr_tail);
         let pending_upd = Arc::clone(&state.pending_win_installer);
         let expected_marker = format!("[VOOL_WIN_APPLY_UPDATE:{}]", instance_id);
+        let restart_marker = format!("[VOOL_RESTART_RUNTIME:{}]", instance_id);
         let app_for_stderr = app.clone();
         thread::spawn(move || {
             let mut reader = stderr_pipe;
@@ -438,6 +552,12 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
                 while let Some(nl) = line_buf.find('\n') {
                     let line = line_buf[..nl].trim().to_string();
                     line_buf.drain(..=nl);
+                    if line == restart_marker {
+                        let st = app_for_stderr.state::<RuntimeState>();
+                        st.shutdown_child();
+                        spawn_and_monitor_runtime(&app_for_stderr, &st);
+                        return;
+                    }
                     if let Some(raw_exe) = line.strip_prefix(&expected_marker) {
                         if let Ok(valid_exe) = validate_pending_win_installer_path(raw_exe) {
                             if let Ok(mut g) = pending_upd.lock() {
@@ -476,6 +596,7 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
     let child_arc = Arc::clone(&state.child);
     let info_arc = Arc::clone(&state.info);
     let stderr_arc = Arc::clone(&state.stderr_tail);
+    let overlay_dir_for_fallback = if using_overlay { Some(runtime_dir.clone()) } else { None };
     let boot_url = format!("http://127.0.0.1:{}/?boot={}", port, boot_nonce);
 
     thread::spawn(move || {
@@ -494,6 +615,13 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
                 }
             };
             if let Some(status) = exited_status {
+                if let Some(ref bad_overlay) = overlay_dir_for_fallback {
+                    let _ = std::fs::remove_dir_all(bad_overlay);
+                    let st = app_handle.state::<RuntimeState>();
+                    st.shutdown_child();
+                    spawn_and_monitor_runtime(&app_handle, &st);
+                    return;
+                }
                 let tail = stderr_arc.lock().map(|s| s.clone()).unwrap_or_default();
                 if let Ok(mut info) = info_arc.lock() {
                     info.error = Some(format!(
@@ -522,6 +650,13 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
             thread::sleep(Duration::from_millis(40));
         }
 
+        if let Some(ref bad_overlay) = overlay_dir_for_fallback {
+            let _ = std::fs::remove_dir_all(bad_overlay);
+            let st = app_handle.state::<RuntimeState>();
+            st.shutdown_child();
+            spawn_and_monitor_runtime(&app_handle, &st);
+            return;
+        }
         let tail = stderr_arc.lock().map(|s| s.clone()).unwrap_or_default();
         if let Ok(mut info) = info_arc.lock() {
             info.error = Some(format!(

@@ -7,12 +7,14 @@ import { APP_VERSION, isLoopbackOpenAiUrl } from './config.mjs';
 import {
   MIN_DISCRETE_VRAM_BYTES,
   computeHardwareEnvelope,
+  getCachedHostGpuProbe,
   getCachedLocalMemoryBudgetBytes,
   probeDiscreteGpuVram,
   probeWindowsRegistryDiscreteGpus,
   readFreeDiskBytesSafe,
 } from './local/compute_envelope.mjs';
 import { buildLegacyTierCompat, resolveLocalGear } from './local/gear_catalog.mjs';
+import { resolveManagedOllamaKvEnv } from './local/local_kv_telemetry.mjs';
 import { discoverLocalOpenAiServers, probeVerifiedLocalOpenAiEndpoint } from './local/local_openai_discovery.mjs';
 import {
   DEFAULT_SERVICE_NAME,
@@ -371,7 +373,7 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
   return found;
 }
 
-export function startInstalledLocalEngine({ engine = '', installedApps = [], platform = process.platform, dryRun = false, extraEnv = null, ollamaClient = null } = {}) {
+export function startInstalledLocalEngine({ engine = '', installedApps = [], platform = process.platform, arch = process.arch, gpuComputeCap = undefined, dryRun = false, extraEnv = null, ollamaClient = null } = {}) {
   const cleanEngine = String(engine || '').trim().toLowerCase();
   const app = Array.isArray(installedApps) ? installedApps.find((a) => !cleanEngine || a.engine === cleanEngine) : null;
   if (!app) return { started: false, error: 'No matching installed local engine found on disk.' };
@@ -387,16 +389,27 @@ export function startInstalledLocalEngine({ engine = '', installedApps = [], pla
   if (!bin) return { started: false, error: `Cannot auto-start ${app.name} on ${platform}.` };
   if (!dryRun) {
     const tightWinHost = platform === 'win32' && os.totalmem() <= 10 * 1024 ** 3;
-    const tunedDefaults =
-      app.engine === 'ollama'
-        ? {
-            ...(!process.env.OLLAMA_FLASH_ATTENTION ? { OLLAMA_FLASH_ATTENTION: '1' } : {}),
-            ...(platform !== 'win32' && !process.env.OLLAMA_KV_CACHE_TYPE ? { OLLAMA_KV_CACHE_TYPE: 'q8_0' } : {}),
-            ...(!process.env.OLLAMA_NUM_PARALLEL ? { OLLAMA_NUM_PARALLEL: '1' } : {}),
-            ...(!process.env.OLLAMA_KEEP_ALIVE ? { OLLAMA_KEEP_ALIVE: tightWinHost ? '2m' : '15m' } : {}),
-          }
-        : {};
-    const childEnv = { ...process.env, ...tunedDefaults, ...(app.ollama_models_dir ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
+    let baseManagedEnv = { ...process.env };
+    if (app.engine === 'ollama') {
+      const hostGpu = gpuComputeCap !== undefined
+        ? null
+        : (platform === process.platform ? getCachedHostGpuProbe({ platform, arch }) : null);
+      const effComputeCap =
+        gpuComputeCap ??
+        ollamaClient?._gpuComputeCap ??
+        hostGpu?.computeCap ??
+        hostGpu?.gpuModel ??
+        null;
+      baseManagedEnv = resolveManagedOllamaKvEnv({
+        platform,
+        arch,
+        baseEnv: process.env,
+        gpuComputeCap: effComputeCap,
+      });
+      if (!baseManagedEnv.OLLAMA_NUM_PARALLEL) baseManagedEnv.OLLAMA_NUM_PARALLEL = '1';
+      if (!baseManagedEnv.OLLAMA_KEEP_ALIVE) baseManagedEnv.OLLAMA_KEEP_ALIVE = tightWinHost ? '2m' : '15m';
+    }
+    const childEnv = { ...baseManagedEnv, ...(app.ollama_models_dir ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
     let child;
     try {
       child = spawn(bin, args, { shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });

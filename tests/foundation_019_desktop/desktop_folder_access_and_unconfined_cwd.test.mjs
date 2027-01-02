@@ -556,7 +556,7 @@ test('F019-2: shell_run(host_unconfined) allows explicit outside cwd via distinc
 });
 
 test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, desktop_shell healthz field, and strict CSP hygiene', async () => {
-  assert.equal(APP_VERSION, '1.1.5');
+  assert.equal(APP_VERSION, '1.1.6');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-f019-onboarding-'));
   const defaultFolder = path.join(tmp, 'my-default-projects');
   fs.mkdirSync(defaultFolder, { recursive: true });
@@ -575,7 +575,7 @@ test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, de
   try {
     const h = await reqJson(url, '/healthz');
     assert.equal(h.status, 200);
-    assert.equal(h.data.provenance.version, '1.1.5');
+    assert.equal(h.data.provenance.version, '1.1.6');
     assert.equal(h.data.host_summary.desktop_shell, 'tauri-v2');
     assert.equal(h.data.paths, undefined, 'Unauthenticated /healthz in tauri-v2 desktop mode must redact paths');
 
@@ -2697,7 +2697,7 @@ test('F019-16: RC9 P2.1–P2.5 (scratchpad path disclosure, web 404 refund + hea
     await postSse(url, `/api/chats/${chat.id}/messages`, { text: 'hi' });
     let detail = (await reqJson(url, `/api/chats/${chat.id}`)).data;
     assert.equal(detail.chat.title, 'hi');
-    assert.ok(seenPrompts[0].includes(chat.workspace_root), 'P2.1: Volatile tail must disclose exact scratchpad workspace path');
+    assert.ok(seenPrompts[0].includes('<vool-scratchpad>'), 'P2.1: Volatile tail must disclose canonical <vool-scratchpad> note preserving cross-chat KV prefix');
     assert.ok(seenPrompts[0].includes('fs_request_folder_access'), 'P2.1: Scratchpad prompt must remind model to ask for ~/Desktop/<project> when appropriate');
 
     await postSse(url, `/api/chats/${chat.id}/messages`, { text: 'build a tg bot that summarizes group messages' });

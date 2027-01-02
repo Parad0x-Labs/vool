@@ -11,14 +11,33 @@
 const SHA256_RE = /\b[a-f0-9]{64}\b/gi;
 const EXIT_CODE_RE = /\bexit(?:\s+code|\s+status)?\s*(?:=|:|of|was|is)?\s*(-?\d{1,3})\b/gi;
 const URL_RE = /\bhttps?:\/\/[^\s<>"')\]`]+/gi;
+const FILE_MUTATION_CLAIM_RE =
+  /\b(?:I(?:'ve|\s+have)?\s+(?:updated|edited|modified|patched|created|wrote|written|saved|deleted)|successfully\s+(?:updated|edited|modified|patched|created|wrote|saved|deleted))\s+[`"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,8})[`"']?/gi;
+const FILE_MUTATION_TOOLS = new Set(['fs_edit', 'fs_write', 'fs_delete', 'fs_restore']);
 
-function collectObservedEvidence(toolCalls = []) {
+function collectObservedEvidence(toolCalls = [], plans = []) {
   const hashes = new Set();
   const exitCodes = [];
   const urls = new Set();
+  const succeededMutations = new Set();
+  const failedOrDeniedMutations = new Set();
   const continuityFailedMutations = [];
   const continuityInspected = [];
   const continuitySucceededMutations = [];
+
+  for (const pl of Array.isArray(plans) ? plans : []) {
+    if (!pl || !FILE_MUTATION_TOOLS.has(String(pl.tool_name || ''))) continue;
+    const st = String(pl.status || '').toLowerCase();
+    if (st === 'denied' || st === 'expired' || st === 'cancelled' || st === 'pending') {
+      for (const p of Array.isArray(pl.target_paths) ? pl.target_paths : []) {
+        const clean = String(p || '').trim().replace(/^\.\/+/, '');
+        if (clean) {
+          failedOrDeniedMutations.add(clean);
+          failedOrDeniedMutations.add(clean.split('/').pop());
+        }
+      }
+    }
+  }
 
   for (const tc of toolCalls) {
     if (!tc) continue;
@@ -86,6 +105,26 @@ function collectObservedEvidence(toolCalls = []) {
         if (r?.url) urls.add(String(r.url).replace(/[.,;:!?)]+$/, ''));
       }
     }
+    if (FILE_MUTATION_TOOLS.has(String(tc.tool_name || ''))) {
+      const rawPaths = [
+        ...(Array.isArray(tc.target_paths) ? tc.target_paths : []),
+        tc.args_redacted?.path,
+        obs?.path,
+      ].filter((x) => typeof x === 'string' && x.trim());
+      const okMut = tc.status === 'ok' && obs?.ok !== false;
+      for (const rp of rawPaths) {
+        const clean = rp.trim().replace(/^\.\/+/, '');
+        const base = clean.split('/').pop();
+        if (okMut) {
+          succeededMutations.add(clean);
+          if (base) succeededMutations.add(base);
+        } else {
+          failedOrDeniedMutations.add(clean);
+          if (base) failedOrDeniedMutations.add(base);
+        }
+      }
+    }
+
     if (Array.isArray(tc.target_paths)) {
       for (const t of tc.target_paths) {
         if (typeof t === 'string' && /^https?:\/\//i.test(t)) {
@@ -99,6 +138,8 @@ function collectObservedEvidence(toolCalls = []) {
     hashes,
     exitCodes,
     urls,
+    succeededMutations,
+    failedOrDeniedMutations,
     continuityFailedMutations,
     continuityInspected,
     continuitySucceededMutations,
@@ -108,6 +149,7 @@ function collectObservedEvidence(toolCalls = []) {
 export function buildEvidenceClaimLedger({
   assistantText = '',
   toolCalls = [],
+  plans = [],
   secretStore = null,
   redactFn = null,
 } = {}) {
@@ -119,7 +161,7 @@ export function buildEvidenceClaimLedger({
         ? (s) => secretStore.redactText(s)
         : (s) => s;
   const safeText = safeRedact(String(assistantText || ''));
-  const observed = collectObservedEvidence(toolCalls);
+  const observed = collectObservedEvidence(toolCalls, plans);
   const claims = [];
   const seen = new Set();
 
@@ -246,6 +288,39 @@ export function buildEvidenceClaimLedger({
         value: 'suppressed',
         status: 'verified_by_receipt',
         detail: 'Matches verified continuity suppression receipt.',
+      });
+    }
+  }
+
+  // 5. File mutation phantom-edit / denied-plan cross-check (0 LLM calls)
+  for (const m of safeText.matchAll(FILE_MUTATION_CLAIM_RE)) {
+    const rawTarget = String(m[1] || '').trim().replace(/^\.\/+/, '');
+    if (!rawTarget) continue;
+    const prefixWindow = safeText.slice(Math.max(0, (m.index || 0) - 36), m.index || 0);
+    if (/\b(?:not|never|didn'?t|could\s+not|couldn'?t|unable\s+to|failed\s+to|denied|if\s+I)\s*$/i.test(prefixWindow)) {
+      continue;
+    }
+    const key = `file_mutation:${rawTarget}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const base = rawTarget.split('/').pop();
+    if (observed.succeededMutations.has(rawTarget) || (base && observed.succeededMutations.has(base))) {
+      claims.push({
+        kind: 'file_mutation',
+        value: safeRedact(rawTarget),
+        status: 'verified_by_receipt',
+        detail: 'Matches verified runtime file write/edit receipt.',
+      });
+    } else if (
+      observed.failedOrDeniedMutations.has(rawTarget) ||
+      (base && observed.failedOrDeniedMutations.has(base)) ||
+      observed.succeededMutations.size === 0
+    ) {
+      claims.push({
+        kind: 'file_mutation',
+        value: safeRedact(rawTarget),
+        status: 'contradicted_by_receipt',
+        detail: `Prose claimed file modification on "${safeRedact(rawTarget)}", but 0 verified write/edit receipts succeeded for it.`,
       });
     }
   }

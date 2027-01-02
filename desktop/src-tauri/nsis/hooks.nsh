@@ -1,7 +1,7 @@
-﻿; VOOL Goblin v1.1.5 — Windows NSIS Installer Lifecycle Hooks (UTF-8 with BOM for makensis Unicode)
+﻿; VOOL Goblin v1.1.6 — Windows NSIS Installer Lifecycle Hooks (UTF-8 with BOM for makensis Unicode)
 ; Tips & Wows cards ($0.00 literal escaped as $$0.00 so NSIS does not expand register $0)
 !macro NSIS_HOOK_PREINSTALL
-  DetailPrint "★ VOOL Goblin v1.1.5 — Preparing zero-dependency local-first AI workstation..."
+  DetailPrint "★ VOOL Goblin v1.1.6 — Preparing zero-dependency local-first AI workstation..."
   DetailPrint "★ 0 npm deps (~41 MiB) · $$0.00 Local CUDA/Metal GPU or 300+ Cloud Models over Post-Quantum TLS"
   DetailPrint "★ Blind Keychain + Deletion Vault — AI never sees your keys"
 !macroend

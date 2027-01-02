@@ -320,6 +320,7 @@ async function loadLiveFrontendAppInVm({ baseUrl, sessionToken }) {
     '/vool_update_notifier.js',
     '/vool_qr_and_resizers.js',
     '/vool_bug_report_ui.js',
+    '/vool_anchor_ui.js',
     '/vool_transcript_reconciler.js',
     '/i18n.js',
   ];
