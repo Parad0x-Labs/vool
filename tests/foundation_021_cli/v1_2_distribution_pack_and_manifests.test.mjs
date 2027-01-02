@@ -269,14 +269,14 @@ test('F021-DIST-3: Homebrew Cask and CLI Formula Ruby syntax (`ruby -c`) + exact
   assert.equal(caskRaw.includes('\r\n'), false, 'Cask must use LF line endings');
   assert.equal(formulaRaw.includes('\r\n'), false, 'Formula must use LF line endings');
 
-  assert.match(caskRaw, new RegExp(`version\\s+"${APP_VERSION.replace(/\./g, '\\.')}"`));
+  assert.ok(caskRaw.includes(`version "${APP_VERSION}"`), `Cask must pin version "${APP_VERSION}"`);
   assert.ok(caskRaw.includes(EXPECTED_HOMEBREW_SHA256.arm64Dmg), 'Cask must match AppleSilicon arm64 DMG SHA-256');
   assert.ok(caskRaw.includes(EXPECTED_HOMEBREW_SHA256.intelDmg), 'Cask must match Intel x64 DMG SHA-256');
   assert.ok(caskRaw.includes('https://github.com/Parad0x-Labs/vool/releases/download/v#{version}/VOOL_#{version}_#{arch}.dmg'));
   assert.ok(caskRaw.includes('app "VOOL.app"'));
 
   assert.match(formulaRaw, /class\s+VoolCli\s+<\s+Formula/);
-  assert.match(formulaRaw, new RegExp(`version\\s+"${APP_VERSION.replace(/\./g, '\\.')}"`));
+  assert.ok(formulaRaw.includes(`version "${APP_VERSION}"`), `Formula must pin version "${APP_VERSION}"`);
   assert.match(formulaRaw, /license\s+"Apache-2\.0"/);
   assert.ok(formulaRaw.includes(EXPECTED_HOMEBREW_SHA256.macosTar), 'Formula must match macOS universal tarball SHA-256');
   assert.ok(formulaRaw.includes(EXPECTED_HOMEBREW_SHA256.linuxTar), 'Formula must match Linux universal tarball SHA-256');
@@ -324,9 +324,11 @@ test('F021-DIST-4: WinGet 1.6.0 multi-file manifests (`Parad0xLabs.VOOL` 1.1.6) 
   assert.equal(inst.scalars.ManifestVersion, '1.6.0');
   assert.ok(inst.lists.Commands?.includes('vool'));
   assert.match(instRaw, /Architecture:\s*x64/);
-  assert.match(
-    instRaw,
-    new RegExp(`InstallerUrl:\\s*https://github\\.com/Parad0x-Labs/vool/releases/download/v${APP_VERSION.replace(/\./g, '\\.')}/VOOL_${APP_VERSION.replace(/\./g, '\\.')}_x64-setup\\.exe`),
+  assert.ok(
+    instRaw.includes(
+      `https://github.com/Parad0x-Labs/vool/releases/download/v${APP_VERSION}/VOOL_${APP_VERSION}_x64-setup.exe`,
+    ),
+    'WinGet InstallerUrl must match exact v1.1.6 x64-setup.exe asset URL',
   );
   assert.match(instRaw, new RegExp(`InstallerSha256:\\s*${EXPECTED_WINGET_SHA256}\\b`));
 

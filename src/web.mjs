@@ -983,7 +983,7 @@ export function selectDocumentExcerpt(
       if (requestedNumbers.length > 0 && !isExactAnchor) {
         const hay = `${hLow} ${anchorsLow.join(' ')}`;
         const allNumsPresent = requestedNumbers.every((num) =>
-          new RegExp(`(?:^|[^0-9])${num.replace(/\./g, '\\.')}(?:$|[^0-9])`).test(hay),
+          new RegExp(`(?:^|[^0-9])${num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^0-9])`).test(hay),
         );
         if (!allNumsPresent) continue;
       }
@@ -993,7 +993,7 @@ export function selectDocumentExcerpt(
       }
       let matchedPureNum = false;
       if (isPureSectionNum) {
-        const escaped = secNumOnly.replace(/\./g, '\\.');
+        const escaped = secNumOnly.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         if (new RegExp(`^(?:section\\s+)?${escaped}(?:\\.|\\s|$)`, 'i').test(hLow)) {
           score += 120;
           matchedPureNum = true;
@@ -1149,7 +1149,7 @@ export function selectDocumentExcerpt(
       for (const tok of focusTokens) {
         const isDotted = /^\d+(?:\.\d+)+$/.test(tok);
         const isNumCode = /^\d{3,4}$/.test(tok);
-        const matched = isDotted || isNumCode ? new RegExp(`(?:^|[^0-9])${tok.replace(/\./g, '\\.')}(?:$|[^0-9])`).test(hay) : hay.includes(tok);
+        const matched = isDotted || isNumCode ? new RegExp(`(?:^|[^0-9])${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^0-9])`).test(hay) : hay.includes(tok);
         if (matched) {
           hits += 1;
           score += isDotted ? 35 : isNumCode ? 28 : 10;

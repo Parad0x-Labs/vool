@@ -82,6 +82,19 @@ function runStaticGate() {
       fail(`Inline style="" CSP violation in ${path.relative(REPO_ROOT, p)}`);
     }
   }
+  for (const scanDir of ['bin', 'src', 'public', 'scripts', 'tests']) {
+    const absScan = path.join(REPO_ROOT, scanDir);
+    if (!fs.existsSync(absScan)) continue;
+    for (const ent of fs.readdirSync(absScan, { recursive: true, withFileTypes: true })) {
+      if (!ent.isFile() || !/\.(?:js|mjs|cjs)$/.test(ent.name)) continue;
+      const p = path.join(ent.parentPath || ent.path || absScan, ent.name);
+      if (path.resolve(p) === __filename) continue;
+      const txt = fs.readFileSync(p, 'utf8');
+      if (/\.replace\(\s*\/\\\.\//.test(txt)) {
+        fail(`CodeQL js/incomplete-sanitization risk (.replace(/\\./g, ...)) in ${path.relative(REPO_ROOT, p)}; use full regex escape [.*+?^\${}()|[\\]\\\\] or String.includes()`);
+      }
+    }
+  }
 
   const countLines = (relDir) => {
     const absDir = path.join(REPO_ROOT, relDir);

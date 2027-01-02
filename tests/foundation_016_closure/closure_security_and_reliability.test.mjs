@@ -224,7 +224,7 @@ async function createClosureStack({ withCloud = false, secretMode = 'memory', pr
       await app.stop();
       await new Promise((r) => ollamaServer.close(r));
       if (cloudServer) await new Promise((r) => cloudServer.close(r));
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     },
   };
 }
