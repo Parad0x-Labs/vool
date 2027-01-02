@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_VERSION, isSupportedNodeVersion, REPO_ROOT } from '../src/config.mjs';
 import { createAnsiUi, sanitizeTerminalText } from '../src/cli/cli_ansi_ui.mjs';
 import { formatVoolCliHelp, parseVoolCliArgs } from '../src/cli/cli_args.mjs';
+import { runVoolMigrateCommand } from '../src/cli/cli_migrate.mjs';
 import { runInteractiveRepl, runOneShotCli } from '../src/cli/cli_repl.mjs';
 import {
   runFirstRunSetupWizard,
@@ -164,6 +165,7 @@ export async function runVoolCli(
 
     if (effectiveSub === 'setup') return (await runFirstRunSetupWizard({ bridge, ui })).configured ? 0 : 1;
     if (effectiveSub === 'gear') return await runVoolGearCommand({ bridge, args, ui });
+    if (effectiveSub === 'migrate') return await runVoolMigrateCommand({ bridge, args, ui, cwd });
     if (effectiveSub === 'spark') return await runVoolSparkCommand({ bridge, args, ui, env });
     if (effectiveSub === 'gift') {
       const codeArg = String(args.subArgs[0] || '').toLowerCase() === 'redeem' ? args.subArgs[1] || null : args.subArgs[0] || null;

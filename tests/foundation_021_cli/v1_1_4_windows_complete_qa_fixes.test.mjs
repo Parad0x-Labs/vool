@@ -324,6 +324,7 @@ async function loadLiveFrontendAppInVm({ baseUrl, sessionToken }) {
     '/vool_custom_palette.js',
     '/vool_transcript_reconciler.js',
     '/vool_direct_providers.js',
+    '/vool_migrate_ui.js',
     '/i18n.js',
   ];
   const { context, getEl, sseInstances, windowObj } = createMinimalBrowserVmHarness({ baseUrl, sessionToken });
