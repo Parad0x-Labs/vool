@@ -156,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
@@ -225,10 +225,10 @@ jobs:
           EOF
 
   rust-tauri-acl-audit:
-    name: 3 · Rust Tauri v2 ACL & Cargo Security Audit
+    name: 3 · macOS 15 Suite (Node 22 + Rust Tauri v2 ACL + Chrome Playwright UI E2E)
     needs: zero-bloat-and-security-static
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -236,6 +236,51 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22.24.0'
+      - name: Run macOS Node 22 Stdlib & Seatbelt Suite (Zero External Packages)
+        env:
+          GOBLIN_SECRET_STORE: memory
+          GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK: '1'
+          GOBLIN_DISABLE_SOUND: '1'
+          EXPECTED_TOTAL: ${{ needs.zero-bloat-and-security-static.outputs.test_files_count }}
+        run: |
+          node <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
+
+          const collectTests = (dir, out = []) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) collectTests(p, out);
+              else if (ent.isFile() && ent.name.endsWith('.test.mjs')) out.push(p);
+            }
+            return out;
+          };
+          const all = collectTests('tests').sort();
+          const expected = Number(process.env.EXPECTED_TOTAL || all.length);
+          if (all.length !== expected) {
+            console.error(`Test discovery mismatch: found ${all.length}, expected ${expected}`);
+            process.exit(1);
+          }
+          console.log(`Running all ${all.length} macOS test suites (--test-concurrency=6)...`);
+          const fastRun = spawnSync(process.execPath, ['--test', '--test-concurrency=6', ...all], { stdio: 'inherit' });
+          if (fastRun.status === 0) process.exit(0);
+
+          console.warn('::notice title=Isolated Triage::Parallel run exited non-zero; re-verifying sequentially...');
+          const hardFailures = [];
+          for (const tf of all) {
+            const single = spawnSync(process.execPath, ['--test', '--test-concurrency=1', tf], { stdio: 'inherit' });
+            if (single.status !== 0) {
+              const retry = spawnSync(process.execPath, ['--test', '--test-concurrency=1', tf], { stdio: 'inherit' });
+              if (retry.status !== 0) hardFailures.push(tf);
+            }
+          }
+          if (hardFailures.length > 0) {
+            console.error(`::error title=Deterministic Test Failure::Failed sequentially (2/2): ${hardFailures.join(', ')}`);
+            process.exit(1);
+          }
+          process.exit(0);
+          EOF
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -267,10 +312,27 @@ jobs:
       - name: RustSec Advisory Audit (Cargo.lock)
         working-directory: desktop/src-tauri
         run: cargo audit
+      - uses: actions/setup-python@v7
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        with:
+          python-version: '3.12'
+      - name: Install Playwright Python Runner
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        run: |
+          pip install playwright
+          playwright install chrome
+      - name: Run F018 & F019 Chrome Playwright Desktop UI Suites
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        env:
+          GOBLIN_SECRET_STORE: memory
+          GOBLIN_DISABLE_SOUND: '1'
+        run: |
+          python3 scripts/foundation_018/verify_f018_ui_and_reload.py
+          python3 scripts/foundation_019/verify_f019_desktop_ui.py
 
   quality-and-safety-report:
     name: 4 · VOOL Quality, Zero-Dep & Cryptographic Safety Report
-    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit, playwright-ui-e2e]
+    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -289,12 +351,6 @@ jobs:
             const res = needs[jobId]?.result || "missing";
             if (res !== "success") errors.push(`${jobId}=${res} (expected success)`);
           }
-          const uiRes = needs["playwright-ui-e2e"]?.result || "missing";
-          if (uiChanged) {
-            if (uiRes !== "success") errors.push(`playwright-ui-e2e=${uiRes} (expected success when ui_changed=true)`);
-          } else if (uiRes !== "success" && uiRes !== "skipped") {
-            errors.push(`playwright-ui-e2e=${uiRes} (expected success or skipped)`);
-          }
           if (errors.length > 0) {
             console.error(`::error title=Aggregate Gate Blocked::Upstream required check(s) did not pass: ${errors.join(", ")}`);
             process.exit(1);
@@ -312,43 +368,15 @@ jobs:
           | **Compact Modular Footprint** | ✅ PASS | \`< 100K\` shipped LOC cap · \`<= 400\` LOC modular helpers |
           | **Strict CSP & DOM XSS Gate** | ✅ PASS | \`0\` \`.innerHTML\` / \`eval\` / inline \`style=""\` |
           | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` binary \`/Users/\` strings |
-          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (4-shard zero-install matrix) |
+          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (zero-install matrix) |
           | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | Loopback-only IPC ACL · \`<= 5\` direct crates · \`0\` RustSec CVEs |
           | **Chrome Playwright UI E2E Gate** | ✅ PASS | Enforced on all code/UI PRs, \`main\` merges & release tags |
           | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
           EOF
 
-  playwright-ui-e2e:
-    name: 4b · Chrome Playwright UI E2E (Path-Scoped & Release Tags)
-    needs: zero-bloat-and-security-static
-    if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22.24.0'
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Install Playwright Python Runner
-        run: |
-          pip install playwright
-          playwright install chrome
-      - name: Run F018 & F019 Desktop UI Suites
-        env:
-          GOBLIN_SECRET_STORE: memory
-          GOBLIN_DISABLE_SOUND: '1'
-        run: |
-          python3 scripts/foundation_018/verify_f018_ui_and_reload.py
-          python3 scripts/foundation_019/verify_f019_desktop_ui.py
-
   release-bundles-and-attestation:
     name: 4c · Release Bundles, SHA-256 / SHA3-512 & Provenance Attestation
-    needs: [quality-and-safety-report, playwright-ui-e2e]
+    needs: [quality-and-safety-report]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15
     timeout-minutes: 20
@@ -391,7 +419,7 @@ jobs:
 
   windows-nsis-release-bundle:
     name: 4d · Windows x64 Tauri NSIS Installer & Portable Bundle
-    needs: [quality-and-safety-report, playwright-ui-e2e]
+    needs: [quality-and-safety-report]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 20

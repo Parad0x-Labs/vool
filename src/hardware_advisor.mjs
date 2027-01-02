@@ -1234,6 +1234,18 @@ function isLikelyPlaceholderKey(val) {
 const SERVICE_BENEFIT_NOTES = Object.freeze({
   openrouter_api_key:
     'Unlocks 300+ frontier Cloud models over Post-Quantum TLS with ~85% KV prompt-cache savings.',
+  gemini_api_key:
+    'Unlocks direct Google Gemini 2.5 Flash / Pro chat & tools ($0 Free Tier available — no card required).',
+  groq_api_key:
+    'Unlocks direct Groq LPU ultra-fast Llama / Qwen chat & tools ($0 Free Tier available — no card required).',
+  anthropic_api_key:
+    'Unlocks direct Anthropic Claude 4.6 chat & tools with 90% ephemeral prompt-cache reads.',
+  openai_api_key:
+    'Unlocks direct OpenAI GPT-4.1 & o4-mini chat & tools with automatic prefix caching.',
+  deepseek_api_key:
+    'Unlocks direct DeepSeek V3 & R1 chat & tools with automatic prefix caching.',
+  xai_api_key:
+    'Unlocks direct xAI Grok 3 chat & tools.',
   exa_api_key:
     'Upgrades Local & Cloud Web Search with Exa neural + keyword hybrid search & clean token-saving highlights.',
   brave_search_api_key:
@@ -1268,6 +1280,13 @@ const SERVICE_BENEFIT_NOTES = Object.freeze({
 
 const ENV_DISCOVERY_SPECS = Object.freeze([
   ['OPENROUTER_API_KEY', 'openrouter_api_key', 'OpenRouter Cloud', 'core'],
+  ['GEMINI_API_KEY', 'gemini_api_key', 'Google Gemini (Direct · $0 Free Tier)', 'core'],
+  ['GOOGLE_API_KEY', 'gemini_api_key', 'Google Gemini (Direct · $0 Free Tier)', 'core'],
+  ['GROQ_API_KEY', 'groq_api_key', 'Groq (Direct · $0 Free Tier)', 'core'],
+  ['ANTHROPIC_API_KEY', 'anthropic_api_key', 'Anthropic (Direct)', 'core'],
+  ['OPENAI_API_KEY', 'openai_api_key', 'OpenAI (Direct)', 'core'],
+  ['DEEPSEEK_API_KEY', 'deepseek_api_key', 'DeepSeek (Direct)', 'core'],
+  ['XAI_API_KEY', 'xai_api_key', 'xAI Grok (Direct)', 'core'],
   ['EXA_API_KEY', 'exa_api_key', 'Exa AI Search', 'core'],
   ['BRAVE_API_KEY', 'brave_search_api_key', 'Brave Web Search', 'core'],
   ['BRAVE_SEARCH_API_KEY', 'brave_search_api_key', 'Brave Web Search', 'core'],
@@ -1279,13 +1298,6 @@ const ENV_DISCOVERY_SPECS = Object.freeze([
   ['KIMI_MODEL_API_KEY', 'ext:kimi-api:KIMI_MODEL_API_KEY', 'Moonshot Kimi API', 'skill'],
   ['MOONSHOT_API_KEY', 'ext:kimi-api:KIMI_MODEL_API_KEY', 'Moonshot Kimi API', 'skill'],
   ['ZAI_API_KEY', 'ext:zai-api:ZAI_API_KEY', 'Z.ai GLM API', 'skill'],
-  ['OPENAI_API_KEY', 'ext:openai-api:OPENAI_API_KEY', 'OpenAI API (Skill Vault)', 'skill'],
-  ['ANTHROPIC_API_KEY', 'ext:anthropic-api:ANTHROPIC_API_KEY', 'Anthropic API (Skill Vault)', 'skill'],
-  ['GEMINI_API_KEY', 'ext:gemini-api:GEMINI_API_KEY', 'Google Gemini API (Skill Vault)', 'skill'],
-  ['GOOGLE_API_KEY', 'ext:gemini-api:GEMINI_API_KEY', 'Google Gemini API (Skill Vault)', 'skill'],
-  ['DEEPSEEK_API_KEY', 'ext:deepseek-api:DEEPSEEK_API_KEY', 'DeepSeek API (Skill Vault)', 'skill'],
-  ['GROQ_API_KEY', 'ext:groq-api:GROQ_API_KEY', 'Groq API (Skill Vault)', 'skill'],
-  ['XAI_API_KEY', 'ext:xai-api:XAI_API_KEY', 'xAI Grok API (Skill Vault)', 'skill'],
   ['GITHUB_TOKEN', 'ext:github-api:GITHUB_TOKEN', 'GitHub Token (Skill Vault)', 'skill'],
 ]);
 
@@ -1345,17 +1357,23 @@ export function classifyKeychainMetadataEntry(service = '', account = '') {
   if (/(?:^|[-_\s])zai(?:[-_\s]|$)/i.test(combined)) {
     return { secret_key: 'ext:zai-api:ZAI_API_KEY', provider_label: 'Z.ai GLM API', category: 'skill' };
   }
+  if (/(?:^|[-_\s.])(?:gemini|google[-_\s.]?ai|aistudio)(?:[-_\s.]|$)/i.test(combined)) {
+    return { secret_key: 'gemini_api_key', provider_label: 'Google Gemini (Direct · $0 Free Tier)', category: 'core' };
+  }
+  if (/(?:^|[-_\s.])anthropic(?:[-_\s.]|$)|claude[-_\s.]?api/i.test(combined)) {
+    return { secret_key: 'anthropic_api_key', provider_label: 'Anthropic (Direct)', category: 'core' };
+  }
   if (/deepseek/i.test(combined)) {
-    return { secret_key: 'ext:deepseek-api:DEEPSEEK_API_KEY', provider_label: 'DeepSeek API (Skill Vault)', category: 'skill' };
+    return { secret_key: 'deepseek_api_key', provider_label: 'DeepSeek (Direct)', category: 'core' };
   }
   if (/groq/i.test(combined)) {
-    return { secret_key: 'ext:groq-api:GROQ_API_KEY', provider_label: 'Groq API (Skill Vault)', category: 'skill' };
+    return { secret_key: 'groq_api_key', provider_label: 'Groq (Direct · $0 Free Tier)', category: 'core' };
   }
-  if (/(?:^|[-_\s])xai(?:[-_\s]|$)|grok/i.test(combined)) {
-    return { secret_key: 'ext:xai-api:XAI_API_KEY', provider_label: 'xAI Grok API (Skill Vault)', category: 'skill' };
+  if (/(?:^|[-_\s.])xai(?:[-_\s.]|$)|grok/i.test(combined)) {
+    return { secret_key: 'xai_api_key', provider_label: 'xAI Grok (Direct)', category: 'core' };
   }
   if (/openai/i.test(combined)) {
-    return { secret_key: 'ext:openai-api:OPENAI_API_KEY', provider_label: 'OpenAI API (Skill Vault)', category: 'skill' };
+    return { secret_key: 'openai_api_key', provider_label: 'OpenAI (Direct)', category: 'core' };
   }
   return null;
 }
@@ -1528,10 +1546,16 @@ export function discoverExistingApiKeys({
     } else if (platform === 'linux') {
       const stBin = secretToolBin !== undefined ? secretToolBin : detectLinuxSecretToolPath();
       if (stBin) {
-        const voolServices = [DEFAULT_SERVICE_NAME, ...LEGACY_FALLBACK_SERVICE_NAMES, 'openrouter', 'exa', 'brave', 'tavily'];
+        const voolServices = [DEFAULT_SERVICE_NAME, ...LEGACY_FALLBACK_SERVICE_NAMES, 'openrouter', 'gemini', 'anthropic', 'openai', 'groq', 'deepseek', 'xai', 'exa', 'brave', 'tavily'];
         const keyDefs = [
           ['openrouter_api_key', 'OpenRouter Cloud'],
           ['api-key', 'OpenRouter Cloud'],
+          ['gemini_api_key', 'Google Gemini (Direct · $0 Free Tier)'],
+          ['anthropic_api_key', 'Anthropic (Direct)'],
+          ['openai_api_key', 'OpenAI (Direct)'],
+          ['groq_api_key', 'Groq (Direct · $0 Free Tier)'],
+          ['deepseek_api_key', 'DeepSeek (Direct)'],
+          ['xai_api_key', 'xAI Grok (Direct)'],
           ['exa_api_key', 'Exa AI Search'],
           ['brave_search_api_key', 'Brave Web Search'],
           ['tavily_api_key', 'Tavily AI Search'],

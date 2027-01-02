@@ -2,6 +2,7 @@
  * VOOL CLI v1.2 — Governed Per-Chat Permission Mode, Workspace Binding & Session Helpers (`< 400` LOC)
  */
 import path from 'node:path';
+import { DIRECT_PROVIDER_IDS, getDirectProviderSpec } from '../cloud/direct_provider_registry.mjs';
 import { resolveApprovedHostDirectory } from '../workspace.mjs';
 import { sanitizeTerminalText } from './cli_ansi_ui.mjs';
 
@@ -72,8 +73,9 @@ export async function isProviderConfigured(bridge) {
     bridge.request('GET', '/api/settings'),
     bridge.request('POST', '/api/setup/scan-local', { auto_connect: false }),
   ]);
-  const st = setRes.json || {}, scan = scanRes.json || {};
-  return Boolean(st.vool_cloud_configured || st.openrouter_configured || scan.ready || st.settings?.default_model);
+  const st = setRes.json || {}, scan = scanRes.json || {}, sec = st.secrets_status || {};
+  const hasDirect = DIRECT_PROVIDER_IDS.some((id) => Boolean(sec[`${id}_api_key`]));
+  return Boolean(st.vool_cloud_configured || st.openrouter_configured || hasDirect || scan.ready || st.settings?.default_model);
 }
 
 export async function resolveModePatch(bridge, modeName, explicitModel = null) {
@@ -83,13 +85,25 @@ export async function resolveModePatch(bridge, modeName, explicitModel = null) {
     bridge.request('POST', '/api/setup/scan-local', { auto_connect: false }),
   ]);
   const advGear = advRes.json?.gear || advRes.json?.local_gear || {};
-  const settings = setRes.json?.settings || {}, champTag = advGear.champion?.tag || 'qwen3.5:4b', scan = scanRes.json || {};
+  const settings = setRes.json?.settings || {}, sec = setRes.json?.secrets_status || {};
+  const champTag = advGear.champion?.tag || 'qwen3.5:4b', scan = scanRes.json || {};
   const localProv = scan.ready_provider || 'ollama';
   const localModel = explicitModel || scan.ready_model || (settings.default_provider === localProv ? settings.default_model : null) || champTag;
 
   if (modeName === 'mind') return { provider: 'vool_cloud', routing_mode: 'pinned', selected_model: explicitModel || 'vool/mind' };
   if (modeName === 'hybrid') return { provider: localProv, routing_mode: 'vool_hybrid', selected_model: localModel };
   if (modeName === 'byok') {
+    const defDirect = getDirectProviderSpec(settings.default_provider);
+    if (defDirect && sec[defDirect.secretKey]) {
+      return { provider: defDirect.id, routing_mode: 'pinned', selected_model: explicitModel || settings.default_model || defDirect.defaultModel };
+    }
+    if (!setRes.json?.openrouter_configured) {
+      const firstDirectId = DIRECT_PROVIDER_IDS.find((id) => Boolean(sec[`${id}_api_key`]));
+      if (firstDirectId) {
+        const sp = getDirectProviderSpec(firstDirectId);
+        return { provider: sp.id, routing_mode: 'pinned', selected_model: explicitModel || sp.defaultModel };
+      }
+    }
     const fb = explicitModel || (settings.default_provider === 'openrouter' ? settings.default_model : null) || 'openai/gpt-4o-mini';
     return { provider: 'openrouter', routing_mode: 'pinned', selected_model: fb };
   }

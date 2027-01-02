@@ -10,6 +10,11 @@ import { APP_VERSION, computeBuildProvenance, ensureProfileDir, isCloudProvider,
 import { GoblinDB, newId, normalizeGlobalRules, nowIso } from './db.mjs';
 import { OllamaClient } from './ollama.mjs';
 import { OpenRouterClient } from './openrouter.mjs';
+import {
+  createDirectProviderClients,
+  getDirectProviderSpecBySecretKey,
+  verifyDirectProviderApiKey,
+} from './cloud/direct_provider_registry.mjs';
 import { ACTION_PIN_SECRET_KEY, SecretStore, buildOsSecretStoreCommand, decodeBase58, encodeBase58, generateBlindBurnerWallet, hashActionPin, isAllowedSecretKey, isValidActionPin, parseExtensionSecretKey, verifyActionPin } from './secrets.mjs';
 import { ChatRuntime, deriveDeterministicTitle, isProvisionalGreetingTitle } from './chat_runtime.mjs';
 import { resolveDefaultLocalKeepAlive, resolveEffectiveContext } from './budget.mjs';
@@ -85,6 +90,8 @@ import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
 import { handleAnchorVerifyRoutes } from './routes/anchor_verify_routes.mjs';
 import { handleBugReportRoutes } from './routes/bug_report_routes.mjs';
+import { handleExtensionsCatalogRoutes } from './routes/extensions_catalog_routes.mjs';
+import { handleMigrateRoutes } from './routes/migrate_routes.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
 import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
 import { handleVoolCloudGiftRoutes } from './routes/vool_cloud_gift_routes.mjs';
@@ -389,6 +396,19 @@ export function createGoblinServer(overrides = {}) {
       allowKeylessLoopback: true,
       retryOptions: { maxRetries: 0 },
     });
+  config.directBaseUrls = {
+    ...(overrides.directBaseUrls || {}),
+    ...Object.fromEntries(['gemini', 'groq', 'anthropic', 'openai', 'deepseek', 'xai'].filter((id) => overrides[`${id}BaseUrl`]).map((id) => [id, overrides[`${id}BaseUrl`]])),
+  };
+  if (overrides.env) config.env = overrides.env;
+  const directProviders =
+    overrides.directProviders ||
+    createDirectProviderClients({
+      secretStore,
+      db,
+      env: overrides.env || process.env,
+      overrides,
+    });
   const vault = new RecoveryVault({ db, vaultDir: config.vaultDir });
   const extensionManager =
     overrides.extensionManager ||
@@ -551,6 +571,7 @@ export function createGoblinServer(overrides = {}) {
     openRouter,
     voolCloud,
     localOpenAi,
+    directProviders,
     secretStore,
     config,
     toolExecutor,
@@ -588,6 +609,12 @@ export function createGoblinServer(overrides = {}) {
       storage: secretStore.getStorageDescription(),
       openrouter_api_key: secretStore.hasSecret('openrouter_api_key'),
       vool_cloud_token: secretStore.hasSecret('vool_cloud_token'),
+      gemini_api_key: secretStore.hasSecret('gemini_api_key'),
+      anthropic_api_key: secretStore.hasSecret('anthropic_api_key'),
+      openai_api_key: secretStore.hasSecret('openai_api_key'),
+      groq_api_key: secretStore.hasSecret('groq_api_key'),
+      deepseek_api_key: secretStore.hasSecret('deepseek_api_key'),
+      xai_api_key: secretStore.hasSecret('xai_api_key'),
       exa_api_key: secretStore.hasSecret('exa_api_key'),
       brave_search_api_key: secretStore.hasSecret('brave_search_api_key'),
       tavily_api_key: secretStore.hasSecret('tavily_api_key'),
@@ -606,6 +633,12 @@ export function createGoblinServer(overrides = {}) {
   const syncIntegrationsAfterSecretSave = async (key, { rawValue = null, isBootSync = false } = {}) => {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return;
+    if (!isBootSync) {
+      if (cleanKey === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
+      if (cleanKey === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
+      const directSpec = getDirectProviderSpecBySecretKey(cleanKey);
+      if (directSpec) directProviders.get(directSpec.id)?.invalidateModelsCache?.();
+    }
     if (cleanKey === 'exa_api_key' || cleanKey === 'brave_search_api_key' || cleanKey === 'tavily_api_key') {
       const targetAdapter = cleanKey === 'exa_api_key' ? 'exa' : cleanKey === 'brave_search_api_key' ? 'brave' : 'tavily';
       if (isBootSync) {
@@ -759,6 +792,17 @@ export function createGoblinServer(overrides = {}) {
           db.getSelfPort = () => actualPort;
           validateMutatingLoopbackRequest(req, actualPort);
         }
+      }
+
+      if (method === 'POST' && pathname === '/api/session/boot-nonce') {
+        const hdrTok = String(req.headers['x-goblin-session'] || '').trim();
+        if (!hdrTok || !timingSafeEqualStr(hdrTok, sessionToken)) {
+          return sendJson(res, 401, { ok: false, error: 'X-Goblin-Session header required.', error_code: 'unauthorized' });
+        }
+        if (bootNonceExpiryTimer) { clearTimeout(bootNonceExpiryTimer); bootNonceExpiryTimer = null; }
+        bootNonceExpiresAt = null;
+        bootNonce = crypto.randomBytes(32).toString('hex');
+        return sendJson(res, 200, { ok: true, boot_nonce: bootNonce });
       }
 
       // ---- Static UI (?boot=<nonce> sets HttpOnly; SameSite=Strict session cookie with 3s startup grace window) ----
@@ -1307,6 +1351,12 @@ export function createGoblinServer(overrides = {}) {
             const spendable = walletRem !== null && hasKeyCap ? Math.min(walletRem, Math.max(0, keyCapRem)) : walletRem !== null ? walletRem : hasKeyCap ? Math.max(0, keyCapRem) : null;
             return { valid: true, status_label: `✓ Working OpenRouter key${spendable !== null ? ` · $${spendable.toFixed(2)} remaining` : ''}` };
           }
+          const directCheck = await verifyDirectProviderApiKey(secretKey, cleanVal, {
+            env: overrides.env || process.env,
+            overrides,
+            fetchImpl: testFetch,
+          });
+          if (directCheck) return directCheck;
           if (secretKey === 'exa_api_key') {
             const r = await testFetch('https://api.exa.ai/search', {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': cleanVal },
@@ -1451,7 +1501,7 @@ export function createGoblinServer(overrides = {}) {
         });
       }
 
-      if (method === 'POST' && pathname === '/api/setup/adopt-discovered-key') {
+      if (method === 'POST' && (pathname === '/api/setup/adopt-discovered-key' || pathname === '/api/setup/import-discovered-key')) {
         const body = await readJsonBody(req).catch(() => ({}));
         const cid = typeof body?.candidate_id === 'string' ? body.candidate_id.trim() : '';
         const action = String(body?.action || 'adopt').trim().toLowerCase();
@@ -1508,6 +1558,8 @@ export function createGoblinServer(overrides = {}) {
           openRouter.modelsCache = null;
           openRouter.modelsCacheAt = 0;
         }
+        const adoptedDirectSpec = getDirectProviderSpecBySecretKey(entry.secret_key);
+        if (adoptedDirectSpec) directProviders.get(adoptedDirectSpec.id)?.invalidateModelsCache?.();
         await syncIntegrationsAfterSecretSave(entry.secret_key, { rawValue: entry.raw_value });
         secretStore._discoveredKeyCandidates?.delete(cid);
         return sendJson(res, 200, {
@@ -2056,6 +2108,8 @@ export function createGoblinServer(overrides = {}) {
         const saved = secretStore.setSecret(key, value);
         if (key === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
         if (key === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
+        const savedDirectSpec = getDirectProviderSpecBySecretKey(key);
+        if (savedDirectSpec) directProviders.get(savedDirectSpec.id)?.invalidateModelsCache?.();
         if (value) {
           await syncIntegrationsAfterSecretSave(key, { rawValue: value });
         }
@@ -2080,6 +2134,8 @@ export function createGoblinServer(overrides = {}) {
         const resDel = secretStore.deleteSecret(key);
         if (key === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
         if (key === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
+        const deletedDirectSpec = getDirectProviderSpecBySecretKey(key);
+        if (deletedDirectSpec) directProviders.get(deletedDirectSpec.id)?.invalidateModelsCache?.();
         const searchKeyAdapterMap = { exa_api_key: 'exa', brave_search_api_key: 'brave', tavily_api_key: 'tavily' };
         if (searchKeyAdapterMap[key] && db.getSettings().web_search_adapter === searchKeyAdapterMap[key]) {
           const fallbackAdapter = secretStore.hasSecret('exa_api_key') ? 'exa' : secretStore.hasSecret('tavily_api_key') ? 'tavily' : secretStore.hasSecret('brave_search_api_key') ? 'brave' : 'public_default';
@@ -2173,6 +2229,17 @@ export function createGoblinServer(overrides = {}) {
         (await handleBugReportRoutes({
           method, pathname, req, res, db, config, overrides, secretStore, memory,
           provenance, isTestEphemeral, isTauriDesktopShell, readJsonBody, sendJson,
+        })) !== false ||
+        res.writableEnded
+      ) {
+        return;
+      }
+
+      // ---- On-Demand Multi-Agent Migration & Security Scanner (`/api/migrate/*`) ----
+      if (
+        (await handleMigrateRoutes({
+          method, pathname, req, res, db, config, overrides, secretStore, memory,
+          extensionManager, getSecretsStatus, syncIntegrationsAfterSecretSave, runtimeRef, readJsonBody, sendJson,
         })) !== false ||
         res.writableEnded
       ) {
@@ -2335,6 +2402,15 @@ export function createGoblinServer(overrides = {}) {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         return fs.existsSync(dir) ? fs.realpathSync.native(dir) : dir;
       };
+      if (
+        pathname.startsWith('/api/extensions/catalog') &&
+        ((await handleExtensionsCatalogRoutes({
+          method, pathname, req, res, extensionManager, secretStore, authority, runtime,
+          getManagedSkillsDir, finalizeRevokedExtensionPlans, readJsonBody, sendJson,
+        })) !== false || res.writableEnded)
+      ) {
+        return;
+      }
       if (pathname === '/api/extensions/skills-folder' && method === 'GET') {
         const skillsDir = getManagedSkillsDir();
         const registered = extensionManager.listExtensions();
@@ -2875,6 +2951,8 @@ export function createGoblinServer(overrides = {}) {
           null;
         if (!selectedModel && provider === 'vool_cloud') {
           selectedModel = 'vool/mind';
+        } else if (!selectedModel && directProviders.has(provider)) {
+          selectedModel = directProviders.get(provider).defaultModel;
         } else if (!selectedModel && (provider === 'ollama' || provider === 'local_openai')) {
           const mRes = await runtime.getModels({ provider });
           const firstChatModel = mRes.models.find((m) => !m.is_embedding);
@@ -4236,10 +4314,12 @@ export function createGoblinServer(overrides = {}) {
           chat.selected_model ||
           (effChatProvider === 'vool_cloud'
             ? 'vool/mind'
-            : !isCloudProvider(effChatProvider) &&
-                (!livePreSettings.default_provider || livePreSettings.default_provider === effChatProvider)
-              ? livePreSettings.default_model
-              : null);
+            : directProviders.has(effChatProvider)
+              ? (livePreSettings.default_provider === effChatProvider && livePreSettings.default_model) || directProviders.get(effChatProvider).defaultModel
+              : !isCloudProvider(effChatProvider) &&
+                  (!livePreSettings.default_provider || livePreSettings.default_provider === effChatProvider)
+                ? livePreSettings.default_model
+                : null);
         if (!effChatModel && !(effChatProvider === 'openrouter' && openRouter.isConfigured())) {
           const scan = await scanLocalSetup({
             ollama,
@@ -4505,6 +4585,7 @@ export function createGoblinServer(overrides = {}) {
     openRouter,
     voolCloud,
     localOpenAi,
+    directProviders,
     vault,
     authority,
     memory,

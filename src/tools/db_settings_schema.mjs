@@ -18,7 +18,8 @@ export const VALID_CLOUD_MEMORY_POLICIES_DB = new Set(['exclude_all', 'ordinary_
 export const VALID_PROVIDER_PROMPT_CACHING_DB = new Set(['auto', 'conversation', 'off']);
 export const VALID_PHONE_PUSH_MODES_DB = new Set(['off', 'ntfy', 'telegram']);
 export const VALID_PERMISSION_MODES = new Set(['strict', 'standard', 'workspace_auto', 'workspace_yolo', 'host_yolo']);
-export const VALID_PROVIDERS_DB = new Set(['ollama', 'local_openai', 'openrouter', 'vool_cloud']);
+export const DIRECT_CLOUD_PROVIDERS_DB = Object.freeze(['gemini', 'anthropic', 'openai', 'groq', 'deepseek', 'xai']);
+export const VALID_PROVIDERS_DB = new Set(['ollama', 'local_openai', 'openrouter', 'vool_cloud', ...DIRECT_CLOUD_PROVIDERS_DB]);
 export const VALID_ROUTING_MODES_DB = new Set(['pinned', 'vool_hybrid']);
 export const VALID_UI_LANGUAGES_DB = new Set(['en', 'es', 'zh', 'pt', 'de', 'fr', 'ja', 'ko']);
 

@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Parad0xLabs.VOOL
+PackageVersion: 1.1.6
+PackageLocale: en-US
+Publisher: Parad0x Labs
+PublisherUrl: https://vool.dev
+PublisherSupportUrl: https://github.com/Parad0x-Labs/vool/issues
+PrivacyUrl: https://vool.dev/privacy
+Author: Parad0x Labs
+PackageName: VOOL
+PackageUrl: https://vool.dev
+License: Apache-2.0
+LicenseUrl: https://github.com/Parad0x-Labs/vool/blob/v1.1.6/LICENSE
+ShortDescription: Zero-dependency local and cloud AI personal and coding workstation
+Description: >-
+  VOOL Goblin is a zero-dependency native local and cloud AI personal and coding workstation
+  for Windows, macOS, and Linux with governed workspace file and shell tools, Windows DPAPI
+  secret storage, deletion recovery vault, Post-Quantum TLS, and byte-exact KV prompt caching.
+Moniker: vool
+Tags:
+  - ai
+  - cli
+  - coding-assistant
+  - developer-tools
+  - llm
+  - local-ai
+  - ollama
+  - openrouter
+  - post-quantum
+  - workstation
+ReleaseNotesUrl: https://github.com/Parad0x-Labs/vool/releases/tag/v1.1.6
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

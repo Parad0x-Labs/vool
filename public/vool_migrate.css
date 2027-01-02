@@ -1,0 +1,126 @@
+.vool-migrate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vool-migrate-sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.vool-migrate-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d4dae3);
+  background: var(--surface-2, rgba(148, 163, 184, 0.1));
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.vool-migrate-path-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vool-migrate-path-input {
+  flex: 1 1 240px;
+}
+.vool-migrate-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d4dae3);
+  background: var(--surface-2, rgba(148, 163, 184, 0.08));
+}
+.vool-migrate-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+}
+.vool-migrate-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d4dae3);
+  background: var(--surface, transparent);
+}
+.vool-migrate-stat-k {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+}
+.vool-migrate-stat-v {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, inherit);
+}
+.vool-migrate-warn-box {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--warn-border, rgba(180, 83, 9, 0.45));
+  background: var(--warn-bg, rgba(180, 83, 9, 0.1));
+  color: var(--text, inherit);
+  font-size: 12.5px;
+}
+.vool-migrate-warn-title {
+  font-weight: 600;
+  color: var(--warn, #b45309);
+  margin-bottom: 4px;
+}
+.vool-migrate-list {
+  margin: 4px 0 0 16px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.vool-migrate-opts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+}
+.vool-migrate-receipt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ok, #15803d) 42%, var(--border, #d4dae3));
+  background: color-mix(in srgb, var(--ok, #15803d) 9%, var(--surface, transparent));
+}
+.vool-migrate-receipt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vool-migrate-receipt-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ok, #15803d);
+}
+.vool-migrate-receipt-text {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d4dae3);
+  background: var(--surface, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.vool-migrate-ob-btn {
+  margin-left: auto;
+  margin-right: 6px;
+}

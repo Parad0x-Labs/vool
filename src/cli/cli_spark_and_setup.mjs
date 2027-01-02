@@ -368,11 +368,13 @@ export async function runVoolDoctorCommand({ bridge, args, ui }) {
     bridge.request('POST', '/api/setup/scan-local', { auto_connect: false }),
   ]);
   const h = healthRes.json || {}, st = setRes.json || {}, gear = advRes.json?.gear || advRes.json?.local_gear || {}, scan = scanRes.json || {};
+  const directReady = ['gemini', 'groq', 'anthropic', 'openai', 'deepseek', 'xai'].filter((id) => Boolean(st.secrets_status?.[`${id}_api_key`]));
   const report = {
     ok: Boolean(h.ok), version: APP_VERSION, bridge_mode: bridge.mode, node_version: process.version,
     pq_tls_supported: Boolean(h.post_quantum?.pq_tls_supported ?? st.post_quantum?.pq_tls_supported),
     secret_storage: st.secrets_status?.storage || 'unknown',
     vool_spark_configured: Boolean(st.vool_cloud_configured), openrouter_configured: Boolean(st.openrouter_configured),
+    direct_providers_configured: directReady,
     local_gear: gear.gear_badge || gear.gear_label || 'Low Gear', recommended_local_model: gear.champion?.tag || null,
     local_ready: Boolean(scan.ready), local_ready_model: scan.ready_model || null, ollama_reachable: Boolean(scan.engines?.ollama?.reachable),
   };
@@ -382,13 +384,14 @@ export async function runVoolDoctorCommand({ bridge, args, ui }) {
     return report.ok ? 0 : 1;
   }
   const s = ui.style, clean = (v) => sanitizeTerminalText(v ?? '', { singleLine: true });
+  const directSummary = directReady.length > 0 ? ` · Direct=${clean(directReady.join(','))}` : '';
   ui.stdout.write(
     `${s.bold(`VOOL Status v${APP_VERSION}`)} (${clean(bridge.mode)} loopback engine)\n` +
     `  Node & SQLite: ${s.green(`✓ ${clean(report.node_version)} (built-in node:sqlite + WAL)`)}\n` +
     `  Secret Store:  ${s.cyan(clean(report.secret_storage))}\n` +
     `  PQ-TLS Ready:  ${report.pq_tls_supported ? s.green('✓ X25519MLKEM768 supported') : s.yellow('Classical TLS 1.3')}\n` +
     `  3-Gear Tier:   ${s.cyan(clean(report.local_gear))} -> Champion ${s.bold(clean(report.recommended_local_model || 'qwen3.5:4b'))}\n` +
-    `  Providers:     VOOL Spark=${report.vool_spark_configured ? '✓' : '–'} · Local=${report.local_ready ? `✓ (${clean(report.local_ready_model)})` : '–'} · OpenRouter=${report.openrouter_configured ? '✓' : '–'}\n`,
+    `  Providers:     VOOL Spark=${report.vool_spark_configured ? '✓' : '–'} · Local=${report.local_ready ? `✓ (${clean(report.local_ready_model)})` : '–'} · OpenRouter=${report.openrouter_configured ? '✓' : '–'}${directSummary}\n`,
   );
   return report.ok ? 0 : 1;
 }

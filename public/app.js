@@ -10,7 +10,10 @@ import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, ren
 import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
 import { buildAnchorTurnBar } from '/vool_anchor_ui.js';
 import { applyCustomPaletteToDocument, createCustomPaletteSettingsController, installSystemThemeMediaListener } from '/vool_custom_palette.js';
+import { createVerifiedCatalogController } from '/vool_verified_catalog.js';
 import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
+import { DIRECT_UI_SPECS, applyDirectProviderStatusPill, buildDirectFreeTierOnboardingBox, focusDirectProviderSettingsInput, initDirectProvidersUi, isDirectProvider, isDirectProviderConfigured, syncDirectProviderLabelsAndCard, syncDirectRefreshModels } from '/vool_direct_providers.js';
+import { mountVoolMigrateUi } from '/vool_migrate_ui.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
 const STORAGE_DISCLOSURE_KEY = 'vool_forge_disclosure_v1';
@@ -65,13 +68,13 @@ function syncVoolSparkStateBanner() {
   setBanner(msg, { actionLabel, onAction: () => openCloudPassDialog() });
 }
 function syncCloudBannerVisibility() {
-  const dismissed = isCloudBannerDismissed(), ap = activeProvider();
+  const dismissed = isCloudBannerDismissed(), ap = activeProvider(), directSp = DIRECT_UI_SPECS[ap];
   const vcActive = ap === 'vool_cloud' && isVoolSparkUsable();
-  const shouldShow = (ap === 'openrouter' || vcActive) && state.activeView === 'chat' && !dismissed;
+  const shouldShow = (ap === 'openrouter' || vcActive || Boolean(directSp)) && state.activeView === 'chat' && !dismissed;
   if (els.cloudBanner) {
     els.cloudBanner.classList.toggle('hidden', !shouldShow);
     const txt = els.cloudBanner.querySelector('.cloud-banner-text');
-    if (txt) txt.textContent = ap === 'vool_cloud' ? 'VOOL Spark Cloud: Messages use VOOL Mind in the cloud. Your private local memory stays on this device.' : 'Cloud mode (OpenRouter): Messages in this chat are sent to OpenRouter. Your private local memory stays on this device.';
+    if (txt) txt.textContent = ap === 'vool_cloud' ? 'VOOL Spark Cloud: Messages use VOOL Mind in the cloud. Your private local memory stays on this device.' : directSp ? `Cloud mode (${directSp.label} Direct): Messages in this chat are sent directly to ${directSp.label}. Your private local memory stays on this device.` : 'Cloud mode (OpenRouter): Messages in this chat are sent to OpenRouter. Your private local memory stays on this device.';
   }
   if (els.restoreCloudBannerBtn) els.restoreCloudBannerBtn.classList.toggle('hidden', !dismissed);
 }
@@ -542,15 +545,11 @@ function isHybridWithUsableSpark() {
 }
 function isZeroModelSetupState() {
   const prov = activeProvider();
-  if (prov === 'vool_cloud') return false;
-  if (isHybridWithUsableSpark()) return false;
+  if (prov === 'vool_cloud' || isHybridWithUsableSpark()) return false;
+  if (isDirectProvider(prov)) return !isDirectProviderConfigured(prov, state);
   if (prov === 'openrouter') return !state.openRouterConfigured;
-  if (prov === 'local_openai') {
-    const localOpenAiCount = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding).length;
-    return !state.localOpenAiOk || localOpenAiCount === 0;
-  }
-  const ollamaCount = (state.providerModels.ollama || []).filter((m) => !m.is_embedding).length;
-  return !state.ollamaOk || ollamaCount === 0;
+  if (prov === 'local_openai') return !state.localOpenAiOk || !(state.providerModels.local_openai || []).some((m) => !m.is_embedding);
+  return !state.ollamaOk || !(state.providerModels.ollama || []).some((m) => !m.is_embedding);
 }
 function activeProviderModels() {
   return state.providerModels[activeProvider()] || [];
@@ -1895,7 +1894,7 @@ function renderModelSelector() {
     for (const m of allChatModels) {
       const opt = document.createElement('option');
       opt.value = m.name;
-      opt.textContent = prov === 'vool_cloud' ? (m.display_name || m.name) : m.ram_fit_warning ? `${m.name} — ⚠ ${m.ram_fit_warning}` : m.name;
+      opt.textContent = (prov === 'vool_cloud' || isDirectProvider(prov)) ? (m.display_name || m.name) : m.ram_fit_warning ? `${m.name} — ⚠ ${m.ram_fit_warning}` : m.name;
       if (m.name === current) {
         opt.selected = true;
         hasCurrent = true;
@@ -1954,23 +1953,21 @@ function renderToolsHeader() {
       els.workspacePill.title = 'Choose a chat workspace folder before file/terminal operations';
       applyGitBadgeElement(els.workspaceGitPill, null);
     }
-    els.composerHint.textContent = isVc
-      ? `VOOL Spark · VOOL Mind (${webEnabled ? 'tools + web' : 'local tools'}) · Private memory stays on ${HOST_DEVICE_NOUN}`
-      : isOr
-        ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave ${HOST_DEVICE_NOUN} · No hidden inference`
-        : isLocalOpenAi
-          ? `Local Server (${state.localOpenAiUrl}) · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`
-          : `Local Ollama · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`;
+    const dSp = DIRECT_UI_SPECS[prov];
+    els.composerHint.textContent = isVc ? `VOOL Spark · VOOL Mind (${webEnabled ? 'tools + web' : 'local tools'}) · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : dSp ? `${dSp.label} Direct (${webEnabled ? 'tools + web' : 'local tools'}) · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : isOr ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave ${HOST_DEVICE_NOUN} · No hidden inference`
+      : isLocalOpenAi ? `Local Server (${state.localOpenAiUrl}) · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`
+      : `Local Ollama · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`;
   } else {
     els.workspacePill.classList.add('hidden');
     applyGitBadgeElement(els.workspaceGitPill, null);
-    els.composerHint.textContent = isVc
-      ? `VOOL Spark · VOOL Mind chat · Private memory stays on ${HOST_DEVICE_NOUN}`
-      : isOr
-        ? `OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave ${HOST_DEVICE_NOUN} · No hidden inference`
-        : isLocalOpenAi
-          ? `Ordinary chat (0 tool schemas) · Local Server (${state.localOpenAiUrl}) · No hidden inference`
-          : 'Ordinary chat (0 tool schemas) · Single-model local Ollama · No hidden inference';
+    const dSp = DIRECT_UI_SPECS[prov];
+    els.composerHint.textContent = isVc ? `VOOL Spark · VOOL Mind chat · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : dSp ? `${dSp.label} Direct chat · Private memory stays on ${HOST_DEVICE_NOUN}`
+      : isOr ? `OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave ${HOST_DEVICE_NOUN} · No hidden inference`
+      : isLocalOpenAi ? `Ordinary chat (0 tool schemas) · Local Server (${state.localOpenAiUrl}) · No hidden inference`
+      : 'Ordinary chat (0 tool schemas) · Single-model local Ollama · No hidden inference';
   }
   renderStatusBar();
 }
@@ -7257,6 +7254,8 @@ function buildHardwareSetupCard() {
     actionsRow.appendChild(donePill);
   }
   card.appendChild(actionsRow);
+  const directFreeBox = buildDirectFreeTierOnboardingBox();
+  if (directFreeBox) card.appendChild(directFreeBox);
   const cloudRow = makeEl('div', { className: 'setup-cloud-inline-row' });
   if (state.openRouterConfigured) {
     const useCloudBtn = makeEl(
@@ -7414,14 +7413,11 @@ function updateComposerState() {
   const ownerActive = isChatOwnerActive(chatId);
   const prov = activeProvider();
   const provChatModels = (state.providerModels[prov] || []).filter((m) => !m.is_embedding);
-  const providerReady =
-    prov === 'vool_cloud'
-      ? isVoolSparkUsable()
-      : prov === 'openrouter'
-        ? state.openRouterConfigured
-        : prov === 'local_openai'
-          ? state.localOpenAiOk && provChatModels.length > 0
-          : state.ollamaOk && provChatModels.length > 0;
+  const providerReady = prov === 'vool_cloud' ? isVoolSparkUsable()
+    : isDirectProvider(prov) ? isDirectProviderConfigured(prov, state) && provChatModels.length > 0
+    : prov === 'openrouter' ? state.openRouterConfigured
+    : prov === 'local_openai' ? state.localOpenAiOk && provChatModels.length > 0
+    : state.ollamaOk && provChatModels.length > 0;
   const zeroModelSetupIntercept = isZeroModelSetupState();
   const hasDraftOrAtt =
     Boolean(els.composerInput?.value?.trim()) || getUnqueuedPendingAttachments().length > 0;
@@ -7517,6 +7513,8 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
             setBanner(`Local OpenAI server at ${state.localOpenAiUrl} is running, but no chat model is loaded yet.`, { actionLabel: 'Refresh', onAction: () => refreshModels(true, 'local_openai') });
           } else setBanner('');
         }
+      } else if (isDirectProvider(prov)) {
+        syncDirectRefreshModels(prov, data);
       } else {
         state.openRouterError = data.error || null;
         state.providerModels.openrouter = Array.isArray(data.models) ? data.models : [];
@@ -8545,6 +8543,8 @@ function updateProviderStatusPill() {
     if (!state.openRouterConfigured) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-warn', t('topbar.status.key_needed'), 'OpenRouter API key not set — click to add it in Settings');
     else if (state.openRouterError) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.error'), `OpenRouter error: ${state.openRouterError} (click to retry)`);
     else { const mInfo = orCount > 0 ? ` · ${orCount} models loaded` : '', pqReady = Boolean(state.postQuantum?.pq_tls_supported); applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', pqReady ? t('topbar.status.ready_pq') : t('topbar.status.connected'), pqReady ? `TLS 1.3 · Post-Quantum Hybrid Key Exchange (X25519MLKEM768 · NIST FIPS 203) — Protects cloud prompts against Harvest-Now-Decrypt-Later capture · OpenRouter (${storageDesc})${mInfo}` : `OpenRouter connected (${storageDesc})${mInfo} · Click to refresh`); }
+  } else if (applyDirectProviderStatusPill(prov, applyPill, storageDesc)) {
+    // Direct BYOK provider status pill applied
   } else if (prov === 'local_openai') {
     const engineName = state.localOpenAiUrl.includes(':1234') ? 'LM Studio' : 'Local Server';
     if (state.localOpenAiOk && localOpenAiCount > 0) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', t('topbar.status.ready'), `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · ${engineName} (${state.localOpenAiUrl}) · ${localOpenAiCount} model${localOpenAiCount === 1 ? '' : 's'}`);
@@ -8712,6 +8712,7 @@ function syncProviderSelectLabels() {
     if (hintEl) hintEl.textContent = !localServerReady ? 'Local Ollama is your active 1-click local engine. Advanced Local Server (:1234 / :8080) unlocks automatically whenever a local server is running.' : 'Choose whether new chats start privately on your computer or use OpenRouter cloud models.';
     renderSettingsLocalServerInstallRow(localServerReady);
   }
+  syncDirectProviderLabelsAndCard();
 }
 function getSelectedSettingsSecretKey() {
   const rawSel = els.secretProviderSelect?.value || 'openrouter_api_key';
@@ -8795,6 +8796,8 @@ async function verifyAndSaveExplicitSecret({ secretKey, rawValue, statusNode = n
     updateSecretsStatusUi();
     if (cleanKey === 'openrouter_api_key') {
       await refreshModels(true, 'openrouter').catch(() => {});
+    } else if (isDirectProvider(cleanKey.replace(/_api_key$/, ''))) {
+      await refreshModels(true, cleanKey.replace(/_api_key$/, '')).catch(() => {});
     } else if (cleanKey === 'ext:fal-media:FAL_KEY') {
       await loadExtensionsPanel().catch(() => {});
     }
@@ -9537,6 +9540,7 @@ async function handleCreateSkill() {
     setExtensionsStatus(err.message || `Failed creating skill "${id}".`, true);
   }
 }
+const verifiedCatalogUi = createVerifiedCatalogController({ api: (...a) => api(...a), setExtensionsStatus: (...a) => setExtensionsStatus(...a), setBanner: (...a) => setBanner(...a), refreshExtensions: () => loadExtensionsPanel() });
 async function loadExtensionsPanel() {
   if (!els.extList) return;
   try {
@@ -9545,6 +9549,7 @@ async function loadExtensionsPanel() {
     state.extensionsSummary = data.active_summary || null;
     renderExtensionsPanel();
     await loadSkillsFolder();
+    await verifiedCatalogUi.refresh();
   } catch (err) {
     setExtensionsStatus(err.message || 'Failed to load extensions.', true);
   }
@@ -11491,7 +11496,7 @@ els.providerSelect.addEventListener('change', async () => {
   }
   if (nextProv === 'vool_cloud' && !isVoolSparkUsable()) {
     openCloudPassDialog();
-  } else if ((nextProv === 'openrouter' || nextProv === 'vool_cloud') && Array.isArray(state.runningModels) && state.runningModels.length > 0) {
+  } else if ((nextProv === 'openrouter' || nextProv === 'vool_cloud' || isDirectProvider(nextProv)) && Array.isArray(state.runningModels) && state.runningModels.length > 0) {
     const label = state.runningModels.map((m) => m?.name || m?.model).filter(Boolean).slice(0, 2).join(', ') || 'local model';
     setBanner(`Local model (${label}) is still resident in memory/VRAM while using cloud.`, {
       tone: 'info', actionLabel: 'Free Local GPU VRAM',
@@ -11521,6 +11526,7 @@ if (els.providerStatusPill) {
   els.providerStatusPill.addEventListener('click', () => {
     const prov = activeProvider();
     if (prov === 'vool_cloud') { openCloudPassDialog(); return; }
+    if (isDirectProvider(prov) && !isDirectProviderConfigured(prov, state)) { focusDirectProviderSettingsInput(prov); return; }
     if (prov === 'openrouter' && !state.openRouterConfigured) {
       state.activeSettingsTab = 'model';
       setActiveView('settings');
@@ -12894,6 +12900,7 @@ document.addEventListener('click', (e) => {
     setBanner(`Could not open external link: ${err?.message || 'error'}`);
   });
 });
+initDirectProvidersUi({ state, els, makeEl, api, t, setBanner, refreshModels, syncActiveChat, setActiveView, activeProvider, persistDefaultProviderAndModel, renderModelSelector, updateComposerState, updateSecretsStatusUi, secretCatalog: SECRET_PROVIDER_CATALOG });
 async function boot() {
   try {
     const u = new URL(window.location.href);
@@ -13595,6 +13602,7 @@ async function launchWebSparkCheckout() {
 function initVoolCloudPassUi() {
   const dlg = $id('cloud-pass-dialog'); if (!dlg) return;
   mountVoolSparkGiftUi({ api, onActivated: activateClaimedVoolCloudPass, setSparkStatusMsg });
+  mountVoolMigrateUi({ api, copyTextSafe, openSettings: () => { state.activeSettingsTab = 'model'; setActiveView('settings'); applySettingsTabUi(); }, onApplied: (r) => { if (r?.settings) state.settings = r.settings; if (r?.secrets_status) { state.secretsStatus = r.secrets_status; state.openRouterConfigured = Boolean(r.secrets_status.openrouter_api_key); state.voolCloudConfigured = Boolean(r.secrets_status.vool_cloud_token); updateSecretsStatusUi(); syncProviderSelectLabels(); updateProviderStatusPill(); updateComposerState(); } if (r?.vaulted_global_keys?.length) refreshModels(true).catch(() => {}); loadExtensionsPanel().catch(() => {}); } });
   window.addEventListener('focus', () => {
     if (activeProvider() === 'vool_cloud' || state.voolCloudConfigured) refreshVoolCloudFuelStatus().catch(() => {});
   });

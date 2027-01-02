@@ -1,0 +1,114 @@
+/* ==========================================================================
+   Verified VOOL Vault — 1-Click Audited Extensions Catalog (<= 180 LOC)
+   Strict CSP: 0 inline styles, light/dark token-safe via public/styles.css
+   ========================================================================== */
+
+.vcat-panel { display: flex; flex-direction: column; gap: 10px; }
+.vcat-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vcat-title-wrap { display: flex; flex-direction: column; gap: 4px; }
+.vcat-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vcat-heading { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--text); }
+
+.vcat-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.vcat-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vcat-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.vcat-pill:hover { color: var(--text); border-color: var(--accent); }
+.vcat-pill.is-active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+
+.vcat-search {
+  flex: 1 1 230px;
+  max-width: 340px;
+  min-width: 180px;
+  font-size: 12.5px;
+  padding: 5px 9px;
+}
+
+.vcat-status {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ok);
+}
+.vcat-status.is-error {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.vcat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 10px;
+}
+.vcat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg, 6px);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  min-width: 0;
+}
+.vcat-card.is-installed {
+  border-color: color-mix(in srgb, var(--ok) 48%, var(--border));
+  background: color-mix(in srgb, var(--ok) 5%, var(--surface));
+}
+
+.vcat-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.vcat-card-titles { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.vcat-card-name { font-size: 13px; font-weight: 700; color: var(--text); }
+.vcat-btn-installed {
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--border));
+  color: var(--ok);
+  flex-shrink: 0;
+}
+
+.vcat-badges-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.vcat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.vcat-badge.is-airgap,
+.vcat-badge.is-secret-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--border));
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+}
+.vcat-badge.is-sandbox,
+.vcat-badge-publisher {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+}
+.vcat-badge.is-keychain,
+.vcat-badge.is-secret-need {
+  color: var(--warn);
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.vcat-summary { margin: 0; font-size: 12.2px; line-height: 1.42; color: var(--text-muted); }
+.vcat-secret-row { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; }
+.vcat-secret-input { flex: 1 1 auto; min-width: 0; font-size: 11.5px; padding: 4px 7px; }
+.vcat-save-key-btn, .vcat-empty { flex-shrink: 0; }

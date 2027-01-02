@@ -3,6 +3,7 @@
  */
 import os from 'node:os';
 import { isCloudProvider } from '../config.mjs';
+import { getDirectProviderSpec } from './direct_provider_registry.mjs';
 import { classifySensitivity } from '../lab/continuity_o1.mjs';
 import { SENSITIVE_HOME_SUBPATHS } from '../plugin_confinement.mjs';
 
@@ -247,8 +248,8 @@ export function resolveHybridTurnTarget({
   localModelInfo = null, hardwareGear = null, cloudConfigured = false, cloudUsable = true,
   settings = {}, sterileCloudConsult = false, confirmSterileDeictic = false, now = Date.now(),
 } = {}) {
-  const baseProvider = String(chat?.provider || settings?.default_provider || 'ollama').toLowerCase();
-  const baseModel = chat?.selected_model || (baseProvider === 'vool_cloud' ? 'vool/mind' : settings?.default_model || null);
+  const baseProvider = String(chat?.provider || settings?.default_provider || 'ollama').toLowerCase(), directSpec = getDirectProviderSpec(baseProvider);
+  const baseModel = chat?.selected_model || (baseProvider === 'vool_cloud' ? 'vool/mind' : directSpec ? (settings?.default_provider === baseProvider && settings?.default_model) || directSpec.defaultModel : settings?.default_model || null);
   const atts = Array.isArray(boundAttachments) ? boundAttachments : [];
   const estFullTokens = estimateFullThreadTokens({ priorTurns, userText, boundAttachments: atts, toolsEnabled: Boolean(chat?.tools_enabled) });
   if (chat?.routing_mode !== 'vool_hybrid') {
