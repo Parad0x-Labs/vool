@@ -1,4 +1,4 @@
-# VOOL Goblin (`v1.1.4`): Facts with Proof
+# VOOL Goblin (`v1.1.5`): Facts with Proof
 
 This document is built for **human security/architecture reviewers** and **AI coding agents** evaluating VOOL before installation. Every security, privacy, caching, and performance claim maps directly to the owning source module and an offline verification command (`$0.00` cloud spend).
 
@@ -51,6 +51,6 @@ This document is built for **human security/architecture reviewers** and **AI co
 | **Local AI (`$0.00` Ollama / MLX / `llama.cpp` / VRAM Sizing)** | [https://vool.dev/local-ai](https://vool.dev/local-ai) |
 | **OpenRouter Desktop (`0%`-Markup BYOK & 21-Family KV Caching)** | [https://vool.dev/openrouter-desktop](https://vool.dev/openrouter-desktop) |
 | **Free AI APIs & `$0` Cloud Model Tiers** | [https://vool.dev/free-ai-apis](https://vool.dev/free-ai-apis) |
-| **Head-to-Head Agent Comparison (`VOOL v1.1.4` vs Alternatives)** | [https://vool.dev/compare](https://vool.dev/compare) |
+| **Head-to-Head Agent Comparison (`VOOL v1.1.5` vs Alternatives)** | [https://vool.dev/compare](https://vool.dev/compare) |
 | **VOOL Spark & VOOL Gift (`$5 / $15 / $10 USDC`, `VOOL-GIFT-*` & `VOOL Mind` Zero-Key Cloud)** | [https://vool.dev/spark](https://vool.dev/spark) |
 | **VOOL News (Engineering Dispatches & Pricing Teardowns)** | [https://vool.dev/news](https://vool.dev/news) |

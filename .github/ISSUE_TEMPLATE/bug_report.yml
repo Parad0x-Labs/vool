@@ -24,8 +24,8 @@ body:
     id: version
     attributes:
       label: VOOL Version & Model Provider
-      description: Shown in the bottom runtime status bar (e.g., v1.1.4 Goblin · VOOL Spark Cloud, Local Ollama qwen3.5:9b, or OpenRouter)
-      placeholder: "v1.1.4 Goblin · Local Ollama (qwen3.5:9b)"
+      description: Shown in the bottom runtime status bar (e.g., v1.1.5 Goblin · VOOL Spark Cloud, Local Ollama qwen3.5:9b, or OpenRouter)
+      placeholder: "v1.1.5 Goblin · Local Ollama (qwen3.5:9b)"
     validations:
       required: true
   - type: textarea

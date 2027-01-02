@@ -6,6 +6,17 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.1.5] — 2027-01-02 (`VOOL Goblin v1.1.5` — Windows `O(N)` Path-Scrub ReDoS Fix, Startup & Long-Thread UI Responsiveness, `q8_0` `48K` Apple Silicon Local Context & Strict CI Aggregate Gate)
+
+### Fixed & Added (PRs #60, #68 & #69 · Issues #58, #59, #63, #64, #65 & #66)
+- **Windows Main-Thread ReDoS Freeze Eliminated (`src/cloud/hybrid_mind_router.mjs`, PR #69):** Removed a nested `+` quantifier in `PATH_SEP_RE_SRC` and replaced unanchored `DEFAULT_SCRATCH_RE` backtracking with strictly linear `O(N)` `scrubDefaultScratchPaths()` (`< 3 ms` on multi-line Windows `JSON.stringify` backslash tool outputs and `120 KB` adversarial strings; covers both `workspace` and `workspaces` while preserving `\r\n` escapes).
+- **Instant User-Bubble Dispatch, Incremental Transcript DOM Reconciler & Non-Blocking Windows Drive Probes (`public/vool_transcript_reconciler.js`, `public/app.js`, `src/hardware_advisor.mjs`, PR #68 / #65):** Renders optimistic `[data-client-msg-id]` user bubbles synchronously on send, incrementally reconciles `<article data-turn-id>` transcript nodes in place across 100+ turn threads (`0` full-DOM rebuilds, `0` blocked `<button>` clicks), attaches SSE `EventSource('/api/events')` immediately during UI boot, and runs Windows PowerShell physical-disk media probes asynchronously off the HTTP `/api/settings` critical path.
+- **Lazy Cloud-First Startup, Fast `/healthz` CLI Attach & Headless Browser Session UX (`src/local/healthz_ollama_probe.mjs`, `public/app.js`, PR #60 & #68 / #59, #64 & #66):** Skips spawning local `ollama` on desktop/server boot when `default_provider` is `vool_cloud`, `openrouter`, or `local_openai` (unless an active `vool_hybrid` chat exists, waking lazily on switch), bounds `GET /healthz` local reachability checks to `120 ms` (`10 s` cache, `?deep=1` override) so `vool` CLI attaches even when `:11434` is unreachable, and distinguishes missing browser auth sessions (`401`) from model-server errors on headless/SSH setups.
+- **Managed Local `q8_0` KV Quantization, `48K` Apple Silicon Context, `200K` Cloud Cap & Prefill Telemetry (`src/local/local_kv_telemetry.mjs`, `src/ollama.mjs`, `src/budget.mjs`, PR #69):** Defaults Goblin-managed Ollama to `OLLAMA_KV_CACHE_TYPE=q8_0` on Apple Silicon (`darwin-arm64`) and non-Pascal Linux (strictly keeping `f16` on `win32` and NVIDIA Pascal `<= sm_61` GPUs), unlocks `49,152` (`48K`) effective local context on `>= 22 GiB` high-headroom hosts and `>= 200,000` verified cloud context, and computes warm-slot local prefill KV-reuse & tok/s telemetry.
+- **Crash-Recovery Disposition Accuracy, Prefilled 8-Language Bug Reports, `VOOL Spark` Stream Retry & CI Aggregate Gate (`src/tools/db_boot_recovery.mjs`, `src/routes/bug_report_routes.mjs`, `public/vool_bug_report_ui.js`, `src/openrouter.mjs`, `src/tools.mjs`, `.github/workflows/ci.yml`, PR #68 & #69 / #58 & #63):** Reconciles mid-execution restart turns to `execution_uncertain_on_restart` (never contradictory `plan_expired`), emits prefilled public GitHub issue URLs across all 8 UI languages alongside scrubbed Security Advisory links, adds bounded 1-shot `X-VOOL-Stream-Retry: 1` backoff on pre-output `429` stream collisions plus `ext_skill_read(skill_id)` hints, and enforces a strict `if: always()` CI aggregate gate requiring Playwright UI E2E on full PR-base diffs.
+
+---
+
 ## [1.1.4] — 2026-12-30
 
 ### Fixed & Added (Community Team PRs #54 & #55 + Gemini 4 / Helium Implicit Cache)

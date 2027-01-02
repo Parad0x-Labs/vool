@@ -12810,7 +12810,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.4';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.5';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -12818,7 +12818,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.restore();
 }
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.4';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.5';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }
