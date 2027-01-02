@@ -1,0 +1,265 @@
+/* ==========================================================================
+   VOOL Unconstrained Custom Palette & Non-Safety Token Bindings
+   - Adds `baby_pink` named preset for dark & light themes
+   - Maps optional `--accent-secondary`, `--accent-tertiary`, and `--alert-info`
+     with zero-change fallbacks when uncustomized
+   - Reinforces Immutable Safety Chrome Lock (`--safety-*`) on approval cards,
+     command cards, cloud egress banner, runtime truth strip, and `.btn-danger-sm`
+   ========================================================================== */
+
+:root {
+  --safety-ok: #15803d;
+  --safety-accent: #c96a16;
+  --safety-accent-ink: #ffffff;
+}
+:root[data-design="baseline"] {
+  --safety-accent: #b45309;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --safety-ok: #34d399;
+    --safety-accent: #e58b2c;
+    --safety-accent-ink: #160d03;
+  }
+  :root[data-design="baseline"]:not([data-theme="light"]) {
+    --safety-accent: #f59e0b;
+    --safety-accent-ink: #120d02;
+  }
+}
+:root[data-theme="dark"] {
+  --safety-ok: #34d399;
+  --safety-accent: #e58b2c;
+  --safety-accent-ink: #160d03;
+}
+:root[data-design="baseline"][data-theme="dark"] {
+  --safety-accent: #f59e0b;
+  --safety-accent-ink: #120d02;
+}
+
+/* Baby Pink named preset (light & dark WCAG-contrasted ink) */
+:root[data-accent="baby_pink"] {
+  --accent: #f4a7b9;
+  --accent-ink: #0b0d12;
+  --focus-ring: #f4a7b9;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-accent="baby_pink"] {
+    --accent: #ffb7c5;
+    --accent-ink: #0b0d12;
+    --focus-ring: #ffb7c5;
+  }
+}
+:root[data-theme="dark"][data-accent="baby_pink"] {
+  --accent: #ffb7c5;
+  --accent-ink: #0b0d12;
+  --focus-ring: #ffb7c5;
+}
+
+/* Reinforce Immutable Safety Chrome Lock ONLY when custom colors are active so uncustomized presets match origin/main identically */
+:root[data-custom-palette="1"] .approval-card,
+:root[data-custom-palette="1"] .command-card,
+:root[data-custom-palette="1"] .cloud-egress-banner,
+:root[data-custom-palette="1"] .runtime-truth-strip,
+:root[data-custom-palette="1"] .btn-danger-sm,
+:root[data-custom-palette="1"] .btn-danger {
+  --ok: var(--safety-ok);
+  --warn: var(--safety-warn);
+  --warn-bg: var(--safety-warn-bg);
+  --warn-border: var(--safety-warn-border);
+  --danger: var(--safety-danger);
+  --accent: var(--safety-accent);
+  --accent-ink: var(--safety-accent-ink);
+  --accent-hover: var(--safety-accent);
+  --accent-active: var(--safety-accent);
+  --accent-soft: var(--safety-warn-bg);
+  --accent-border: var(--safety-warn-border);
+  --focus-ring: var(--safety-accent);
+  --focus-glow: transparent;
+}
+
+/* Hover / focus polish when custom primary tokens are active */
+:root[data-custom-palette="1"] .btn-primary:hover,
+:root[data-custom-palette="1"] .btn-primary-sm:hover {
+  background: var(--accent-hover, var(--accent));
+  border-color: var(--accent-hover, var(--accent));
+  opacity: 1;
+}
+:root[data-custom-palette="1"] .composer-input:focus-visible {
+  border-color: var(--accent-border, var(--accent));
+  box-shadow: 0 0 0 2px var(--focus-glow, transparent);
+}
+
+/* Secondary Accent Slot Bindings (active only when custom palette is set) */
+:root[data-custom-palette="1"] .assistant-markdown a,
+:root[data-custom-palette="1"] .fb-link-btn,
+:root[data-custom-palette="1"] .web-source-link,
+:root[data-custom-palette="1"] .or-star-btn.is-fav,
+:root[data-custom-palette="1"] .or-star-btn:hover {
+  color: var(--accent-secondary, var(--accent));
+}
+:root[data-custom-palette="1"] .brand-tag,
+:root[data-custom-palette="1"] .setup-benefit-badge,
+:root[data-custom-palette="1"] .fb-gallery-pill {
+  color: var(--accent-secondary, var(--accent));
+  border-color: var(--accent-secondary-border, color-mix(in srgb, var(--accent) 45%, var(--border)));
+  background: var(--accent-secondary-soft, color-mix(in srgb, var(--accent) 10%, transparent));
+}
+:root[data-custom-palette="1"] .turn-feedback-chip.is-selected {
+  border-color: var(--accent-secondary, var(--accent));
+  background: var(--accent-secondary-soft, color-mix(in srgb, var(--accent) 14%, var(--surface-2)));
+}
+
+/* Tertiary (Third) Accent Slot Bindings (active only when custom palette is set) */
+:root[data-custom-palette="1"] .phase-chip,
+:root[data-custom-palette="1"] .vool-card-idx,
+:root[data-custom-palette="1"] .deliverable-badge:not(.is-kind-pdf .deliverable-badge):not(.is-kind-xlsx .deliverable-badge):not(.is-kind-docx .deliverable-badge) {
+  color: var(--accent-tertiary, var(--accent));
+  border-color: var(--accent-tertiary-border, color-mix(in srgb, var(--accent) 45%, var(--border)));
+  background: var(--accent-tertiary-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+:root[data-custom-palette="1"] .insp-turn-pill.is-active {
+  border-color: var(--accent-tertiary, var(--accent));
+  background: var(--accent-tertiary-soft, color-mix(in srgb, var(--accent) 16%, var(--surface)));
+}
+:root[data-custom-palette="1"] .thinking-box summary::before,
+:root[data-custom-palette="1"] .activity-box summary::before,
+:root[data-custom-palette="1"] .progress-note-step,
+:root[data-custom-palette="1"] .dispatch-queue-idx,
+:root[data-custom-palette="1"] .deliverable-grid-table td.is-formula-cell {
+  color: var(--accent-tertiary, var(--accent));
+}
+
+/* Non-Safety Info Alert Slot Bindings (active only when custom palette is set) */
+:root[data-custom-palette="1"] .status-pill.is-info {
+  color: var(--alert-info, var(--accent));
+  border-color: var(--alert-info-border, color-mix(in srgb, var(--accent) 42%, var(--border)));
+  background: var(--alert-info-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+:root[data-custom-palette="1"] .reminder-toast {
+  border-color: var(--alert-info, var(--accent));
+}
+:root[data-custom-palette="1"] .reminder-toast-title {
+  color: var(--alert-info, var(--accent));
+}
+:root[data-custom-palette="1"] .slot-queue-notice {
+  border-color: var(--alert-info-border, color-mix(in srgb, var(--accent) 40%, var(--border)));
+  background: var(--alert-info-soft, color-mix(in srgb, var(--accent) 8%, var(--surface-subtle)));
+}
+
+/* Custom Palette Settings Section (compact 960px-friendly grid, strict CSP) */
+.custom-palette-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.custom-palette-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.custom-palette-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.custom-palette-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin: 0;
+}
+.custom-preset-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.custom-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.custom-preset-chip:hover {
+  border-color: var(--accent);
+}
+.custom-preset-chip.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+.custom-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 8px;
+}
+.custom-slot-card {
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.custom-slot-card.is-customized {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+}
+.custom-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.custom-slot-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.custom-slot-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.custom-color-well {
+  width: 28px;
+  height: 28px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.custom-hex-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 4px 6px;
+}
+.custom-hex-input[aria-invalid="true"] {
+  border-color: var(--safety-danger);
+}
+.custom-slot-reset-btn {
+  padding: 3px 6px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+.custom-palette-error {
+  font-size: 11.5px;
+  color: var(--safety-danger);
+  font-weight: 600;
+  margin: 0;
+}

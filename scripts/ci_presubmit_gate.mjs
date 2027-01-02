@@ -2,7 +2,7 @@
 /**
  * VOOL Goblin — Tree-Locked Local CI Presubmit Gate (`0` Red CI Pushes)
  *
- * Mirrors `.github/workflows/ci.yml` Jobs 1, 2 & 3 locally and locks the verified
+ * Mirrors `.github/workflows/ci.yml` Jobs 1, 2, 3 & 4b locally and locks the verified
  * Git tree SHA into `.git/.vool_verified_tree`. Wired into `.git/hooks/pre-push`
  * and `scripts/export_public_release.mjs` so if even 1 byte is edited after running
  * tests, `git push` / release export blocks and runs the full CI mirror automatically.
@@ -164,6 +164,69 @@ function runCargoGate() {
   }
 }
 
+function shouldRunUiE2eGate({ force = false } = {}) {
+  if (process.argv.includes('--skip-ui')) return false;
+  if (force || process.argv.includes('--with-ui')) return true;
+  try {
+    let baseRef = 'HEAD~1';
+    if (spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { cwd: REPO_ROOT, stdio: 'ignore' }).status === 0) {
+      baseRef = 'origin/main';
+    }
+    const diff = execFileSync('git', ['diff', '--name-only', `${baseRef}...HEAD`], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const combined = `${diff}\n${dirty}`;
+    return /^(?:[ MADRCU?!]{0,2}\s*)?(?:bin|src|public|desktop|packaging|scripts\/foundation_01[89]|package\.json)\b/m.test(
+      combined,
+    );
+  } catch {
+    return true;
+  }
+}
+
+function runPlaywrightUiGate({ force = false } = {}) {
+  if (!shouldRunUiE2eGate({ force })) {
+    console.log('[CI-PRESUBMIT] UI/runtime paths untouched vs origin/main — skipping Job 4b Chrome Playwright UI E2E.');
+    return;
+  }
+  const hasPlaywright =
+    spawnSync('python3', ['-c', 'import playwright'], { cwd: REPO_ROOT, stdio: 'ignore' }).status === 0;
+  if (!hasPlaywright) {
+    console.log(
+      '[CI-PRESUBMIT] python3 playwright not installed locally — skipping Job 4b UI E2E (install via: pip install playwright && playwright install chrome).',
+    );
+    return;
+  }
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-presubmit-ui-'));
+  const env = {
+    ...process.env,
+    GOBLIN_SECRET_STORE: 'memory',
+    GOBLIN_DISABLE_SOUND: '1',
+    GOBLIN_F18_UI_OUT: path.join(tmpOut, 'f018'),
+    GOBLIN_F19_UI_OUT: path.join(tmpOut, 'f019'),
+  };
+  try {
+    for (const scriptRel of [
+      'scripts/foundation_018/verify_f018_ui_and_reload.py',
+      'scripts/foundation_019/verify_f019_desktop_ui.py',
+    ]) {
+      console.log(`[CI-PRESUBMIT] Running Job 4b Chrome Playwright UI E2E: ${scriptRel}...`);
+      const res = spawnSync('python3', [scriptRel], {
+        cwd: REPO_ROOT,
+        env,
+        stdio: 'inherit',
+      });
+      if (res.status !== 0) {
+        fail(`Job 4b Chrome Playwright UI E2E failed in ${scriptRel} (exit=${res.status}).`);
+      }
+    }
+  } finally {
+    fs.rmSync(tmpOut, { recursive: true, force: true });
+  }
+}
+
 export function verifyOrRunPresubmitGate({ force = false } = {}) {
   const treeSha = getCurrentWorktreeSignature();
   const stampPath = getStampPath();
@@ -178,6 +241,7 @@ export function verifyOrRunPresubmitGate({ force = false } = {}) {
   const staticRes = runStaticGate();
   const testCount = runNodeMatrixMirror();
   runCargoGate();
+  runPlaywrightUiGate({ force });
   const afterTree = getCurrentWorktreeSignature();
   if (afterTree) {
     fs.writeFileSync(stampPath, `${afterTree}\n`, 'utf8');
