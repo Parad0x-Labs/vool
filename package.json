@@ -7,6 +7,39 @@
   "bin": {
     "vool": "./bin/vool.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "public/",
+    "goblin.sh",
+    "goblin.cmd",
+    "README.md",
+    "LICENSE",
+    "TRADEMARKS.md",
+    "SECURITY.md"
+  ],
+  "homepage": "https://vool.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Parad0x-Labs/vool.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Parad0x-Labs/vool/issues"
+  },
+  "keywords": [
+    "vool",
+    "ai",
+    "cli",
+    "agent",
+    "coding-assistant",
+    "local-llm",
+    "ollama",
+    "openrouter",
+    "post-quantum",
+    "zero-dependency",
+    "workstation",
+    "mcp"
+  ],
   "description": "VOOL Goblin v1.1.6 — Zero-dependency native local + cloud AI personal and coding workstation for macOS, Windows & Linux with VOOL Mind, VOOL Spark, Post-Quantum TLS, OS Seatbelt sandboxing, recovery vault, and byte-exact KV prompt caching.",
   "engines": {
     "node": ">=22.13.0"

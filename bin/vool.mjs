@@ -54,16 +54,26 @@ export function resolveBundledSiblingNode(binDir = __dirname, { platform = proce
   return null;
 }
 
-function isCliDirectMain(metaUrl = import.meta.url, argv1 = process.argv[1]) {
+function safeRealpath(targetPath) {
+  try { return fs.realpathSync.native(targetPath); } catch {}
+  try { return fs.realpathSync(targetPath); } catch {}
+  return null;
+}
+
+export function isVoolCliDirectMain(metaUrl = import.meta.url, argv1 = process.argv[1], platform = process.platform) {
   if (!argv1) return false;
-  try {
-    const selfReal = fs.realpathSync.native(fileURLToPath(metaUrl));
-    const argReal = fs.realpathSync.native(path.resolve(argv1));
-    return process.platform === 'win32' ? selfReal.toLowerCase() === argReal.toLowerCase() : selfReal === argReal;
-  } catch {
-    const fb = pathToFileURL(path.resolve(argv1)).href;
-    return process.platform === 'win32' ? metaUrl.toLowerCase() === fb.toLowerCase() : metaUrl === fb;
+  if (platform === 'win32' && process.platform !== 'win32') {
+    const normWin = path.win32.resolve(String(argv1)).replace(/\\/g, '/').replace(/^\/+/, '');
+    return String(metaUrl).toLowerCase() === `file:///${normWin}`.toLowerCase();
   }
+  const selfPath = fileURLToPath(metaUrl);
+  const selfReal = safeRealpath(selfPath) || path.resolve(selfPath);
+  const argReal = safeRealpath(path.resolve(argv1));
+  if (argReal) {
+    return platform === 'win32' ? selfReal.toLowerCase() === argReal.toLowerCase() : selfReal === argReal;
+  }
+  const fb = pathToFileURL(path.resolve(argv1)).href;
+  return platform === 'win32' ? metaUrl.toLowerCase() === fb.toLowerCase() : metaUrl === fb;
 }
 
 export async function runVoolCli(
@@ -145,6 +155,10 @@ export async function runVoolCli(
   process.once('SIGTERM', onSignalTerminate);
 
   try {
+    if (effectiveSub === 'web') {
+      const { runVoolWebCommand } = await import('../src/cli/cli_web.mjs');
+      return await runVoolWebCommand({ args, env, platform, repoRoot, ui });
+    }
     const { connectOrSpawnGoblinDaemon } = await import('../src/cli/cli_daemon_bridge.mjs');
     bridge = await connectOrSpawnGoblinDaemon({ args, env, platform, repoRoot, serverOverrides });
 
@@ -174,12 +188,13 @@ export async function runVoolCli(
   }
 }
 
-if (isCliDirectMain(import.meta.url, process.argv[1])) {
+if (isVoolCliDirectMain(import.meta.url, process.argv[1])) {
   if (!isSupportedNodeVersion(process.versions.node) && process.env.GOBLIN_VOOL_REEXEC !== '1') {
     const bundled = resolveBundledSiblingNode(__dirname);
     if (bundled) {
       const re = spawnSync(bundled, ['--no-warnings', __filename, ...process.argv.slice(2)], {
         stdio: 'inherit',
+        windowsHide: true,
         env: { ...process.env, GOBLIN_VOOL_REEXEC: '1' },
       });
       process.exit(re.status ?? 1);

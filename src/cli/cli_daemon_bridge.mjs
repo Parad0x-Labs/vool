@@ -45,8 +45,8 @@ function isDirWritable(dirPath) {
 
 function isPackagedDesktopRuntimeRoot(repoRoot) {
   const s = String(repoRoot || '');
-  if (/[/\\][^/\\]+\.app[/\\]Contents[/\\]Resources(?:[/\\]|$)/i.test(s)) return true;
-  if (/[/\\]resources[/\\]runtime(?:[/\\]|$)/i.test(s)) return true;
+  if (/[/\\][^/\\]+\.app[/\\]Contents[/\\]Resources(?:[/\\]|$)/i.test(s) || /[/\\]resources[/\\]runtime(?:[/\\]|$)/i.test(s)) return true;
+  if (/[/\\](?:node_modules|_npx|Cellar|homebrew)[/\\]/i.test(s)) return true;
   try {
     const provPath = path.join(s, 'BUILD-PROVENANCE.json');
     if (fs.existsSync(provPath)) {

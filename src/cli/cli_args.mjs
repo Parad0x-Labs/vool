@@ -5,6 +5,7 @@ import { APP_VERSION } from '../config.mjs';
 
 export const KNOWN_SUBCOMMANDS = new Set([
   'chat',
+  'web',
   'setup',
   'spark',
   'gift',
@@ -30,7 +31,7 @@ const MODE_ALIASES = Object.freeze({
 const KNOWN_CLI_FLAGS = new Set([
   '--', '-h', '--help', '-v', '--version', '--json', '--jsonl', '--no-color', '--scratch',
   '--yes-workspace', '--yolo', '--full-yolo', '--strict', '--standard', '--pull', '--accept-terms',
-  '--portable', '--use-os-appdata', '--no-open', '--no-wait', '-q', '--query', '--prompt', '--cwd', '--mode',
+  '--portable', '--use-os-appdata', '--no-open', '--no-wait', '--print-url', '-q', '--query', '--prompt', '--cwd', '--mode',
   '--model', '-m', '--resume', '--email', '--tier', '--port', '--profile-dir',
 ]);
 
@@ -71,6 +72,7 @@ export function parseVoolCliArgs(rawArgv = []) {
     consentYes: false,
     noOpen: false,
     noWait: false,
+    printUrl: false,
     tier: null,
     email: null,
     port: null,
@@ -130,6 +132,9 @@ export function parseVoolCliArgs(rawArgv = []) {
     } else if (arg === '--accept-terms') {
       out.consentYes = true;
     } else if (arg === '--no-open') {
+      out.noOpen = true;
+    } else if (arg === '--print-url') {
+      out.printUrl = true;
       out.noOpen = true;
     } else if (arg === '--no-wait') {
       out.noWait = true;
@@ -298,6 +303,7 @@ export function formatVoolCliHelp() {
     '  vool chat [--cwd <dir>]           Interactive TUI / REPL bound to governed workspace',
     '  vool -q "<prompt>"                One-shot turn (supports piped stdin: git diff | vool -q "review")',
     '  vool "<prompt>"                   Shorthand one-shot turn',
+    '  vool web [open|status|stop]       Start local web workbench daemon and open/print authenticated URL',
     '  vool setup                        Run the 4-choice Zero-Jargon Hardware & Provider Wizard',
     '  vool spark [status|buy|pair|otp]  VOOL Spark balance, buy/pair [starter|pro|burst|<usdc>], OTP & Gift Cards',
     '  vool gift [VOOL-GIFT-...]         Preview & redeem a VOOL Spark Gift Card into OS Keychain',
@@ -315,7 +321,8 @@ export function formatVoolCliHelp() {
     '  --full-yolo              Auto-approve workspace mutations and host shell commands for this chat only',
     '  --standard               Use standard per-action approval prompts for governed mutations',
     '  --strict                 Require explicit human approval on every tool mutation or shell command',
-    '  --no-open                Print VOOL Spark pairing/checkout URL without launching a local browser',
+    '  --no-open                Print VOOL Spark or Web Workbench URL without launching a local browser',
+    '  --print-url              Print authenticated local Web Workbench URL on stdout without opening browser',
     '  --resume [chat_id]       Resume most recent chat (or specific chat ID)',
     '  --no-color               Disable ANSI colors (also respects NO_COLOR=1 and non-TTY pipes)',
     '  -h, --help               Show this help guide',
