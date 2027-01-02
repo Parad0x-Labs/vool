@@ -96,7 +96,7 @@ export function createUpdateNotifierController({
   syncDockAndBellBadge,
 }) {
   let bootDelayTimer = null, offlineRetryTimer = null, liveIntervalTimer = null;
-  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.5').trim().replace(/^v/i, '');
+  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.6').trim().replace(/^v/i, '');
 
   function renderUpdatePillUi() {
     const info = state.updateInfo, curVer = getCurrentVersion();
@@ -218,18 +218,23 @@ export function createUpdateNotifierController({
     } else {
       box.appendChild(makeEl('span', { className: 'update-verify-badge' }, `Verified SHA-256: ${String(state.updateDownloaded.sha256 || '').slice(0, 16)}… (${state.updateDownloaded.filename})`));
       const dlName = String(state.updateDownloaded.filename || '').toLowerCase();
-      if (dlName.endsWith('.dmg') || dlName.endsWith('.exe')) {
-        const applyBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Install & Relaunch VOOL');
+      const isSmartPatch = dlName.endsWith('.vpatch.gz');
+      if (isSmartPatch || dlName.endsWith('.dmg') || dlName.endsWith('.exe')) {
+        const btnLabel = isSmartPatch ? 'Apply Smart Patch & Reload (~1s)' : 'Install & Relaunch VOOL';
+        const applyBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, btnLabel);
         applyBtn.addEventListener('click', async () => {
           applyBtn.disabled = true;
-          applyBtn.textContent = 'Installing & Relaunching…';
+          applyBtn.textContent = isSmartPatch ? 'Applying Patch…' : 'Installing & Relaunching…';
           try {
             const r = await api('/api/updates/apply', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename }) });
             if (!r?.ok) throw new Error(r?.error || 'apply_failed');
+            if (isSmartPatch) setTimeout(() => globalThis.location?.reload?.(), 1350);
           } catch {
             applyBtn.disabled = false;
-            applyBtn.textContent = 'Install & Relaunch VOOL';
-            api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate());
+            applyBtn.textContent = btnLabel;
+            if (!isSmartPatch) {
+              api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate());
+            }
           }
         });
         actions.appendChild(applyBtn);
@@ -239,7 +244,7 @@ export function createUpdateNotifierController({
           actions.appendChild(mountBtn);
         }
       }
-      const revBtn = makeEl('button', { className: dlName.endsWith('.dmg') || dlName.endsWith('.exe') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } }, t('update.open_reveal'));
+      const revBtn = makeEl('button', { className: isSmartPatch || dlName.endsWith('.dmg') || dlName.endsWith('.exe') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } }, t('update.open_reveal'));
       revBtn.addEventListener('click', () => revealDownloadedUpdate());
       actions.appendChild(revBtn);
     }

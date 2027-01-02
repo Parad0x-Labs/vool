@@ -12,6 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { findIndentationNormalizedUniqueSpan } from './local/local_tool_healer.mjs';
 import { searchTextLines, splitTextLines } from './text_slicing.mjs';
 import { resolveConfinedPath, WorkspaceError } from './workspace.mjs';
 
@@ -265,6 +266,21 @@ export function applyDisjointPreimageEdits({
         rawStart = lfToRaw[lfIdx];
         rawEnd = mapLfEndToRawEnd(curText, lfToRaw, lfIdx + lfOld.length);
         normalizedNew = normalizeReplacementLineEndings(newText, curText.slice(rawStart, rawEnd));
+      }
+    }
+
+    if (rawStart === -1 || rawEnd === -1) {
+      const healedSpan = findIndentationNormalizedUniqueSpan(curText, oldText, newText);
+      if (healedSpan.status === 'ambiguous') {
+        throw new WorkspaceError(
+          'old_text_ambiguous',
+          `${label} matches multiple places in "${relativePath}" under indentation normalization. Provide more surrounding lines of context (0 mutations).`,
+        );
+      }
+      if (healedSpan.status === 'unique') {
+        rawStart = healedSpan.rawStart;
+        rawEnd = healedSpan.rawEnd;
+        normalizedNew = healedSpan.normalizedNew;
       }
     }
 

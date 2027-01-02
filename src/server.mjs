@@ -70,10 +70,12 @@ import {
   validateRequestedModelsDir,
 } from './hardware_advisor.mjs';
 import {
+  applyVerifiedRuntimePatch,
   checkForSignedUpdate,
   downloadAndVerifySignedUpdate,
   installVerifiedMacOsUpdate,
   installVerifiedWindowsUpdate,
+  pruneCompletedUpdateInstallers,
   resolveEffectiveAppVersion,
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
@@ -81,6 +83,7 @@ import { computeHardwareEnvelope, invalidateCachedHostGpuProbe, readFreeDiskByte
 import { createHealthzOllamaProbe, shouldAutoStartOllamaOnBoot } from './local/healthz_ollama_probe.mjs';
 import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
+import { handleAnchorVerifyRoutes } from './routes/anchor_verify_routes.mjs';
 import { handleBugReportRoutes } from './routes/bug_report_routes.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
 import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
@@ -565,6 +568,18 @@ export function createGoblinServer(overrides = {}) {
       (isTauriDesktopShell ? `inst_${crypto.randomUUID()}` : crypto.randomUUID()),
   ).trim();
   const tauriInstanceFile = path.join(config.profileDir, 'goblin.instance.json');
+  if (!isTestEphemeral) {
+    try {
+      pruneCompletedUpdateInstallers({
+        profileDir: config.profileDir,
+        currentVersion: resolveEffectiveAppVersion(
+          config.version,
+          overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+        ),
+        desktopBinaryVersion: overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+      });
+    } catch {}
+  }
   const getSecretsStatus = () => {
     const extKeys = secretStore
       .listConfiguredExtensionSecrets()
@@ -1825,9 +1840,17 @@ export function createGoblinServer(overrides = {}) {
       if (method === 'POST' && pathname === '/api/updates/apply') {
         const body = await readJsonBody(req).catch(() => ({}));
         const dryRun = Boolean(body?.dry_run || overrides.updateRevealDryRun);
-        const appRes = process.platform === 'win32'
-          ? installVerifiedWindowsUpdate({ profileDir: config.profileDir, filename: body?.filename, dryRun })
-          : installVerifiedMacOsUpdate({ profileDir: config.profileDir, filename: body?.filename, targetAppPath: overrides.updateTargetAppPath || null, dryRun });
+        const fname = String(body?.filename || '').trim().toLowerCase();
+        const appRes = fname.endsWith('.vpatch.gz')
+          ? applyVerifiedRuntimePatch({
+              profileDir: config.profileDir,
+              filename: body?.filename,
+              dryRun,
+              desktopBinaryVersion: overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+            })
+          : process.platform === 'win32'
+            ? installVerifiedWindowsUpdate({ profileDir: config.profileDir, filename: body?.filename, dryRun })
+            : installVerifiedMacOsUpdate({ profileDir: config.profileDir, filename: body?.filename, targetAppPath: overrides.updateTargetAppPath || null, dryRun });
         return sendJson(res, appRes.ok ? 200 : 400, appRes);
       }
 
@@ -2133,6 +2156,16 @@ export function createGoblinServer(overrides = {}) {
         if ((await handleVoolCloudAuthRoutes(vcCtx)) !== false || res.writableEnded) return;
         if ((await handleVoolCloudCheckoutRoutes(vcCtx)) !== false || res.writableEnded) return;
         if ((await handleVoolCloudGiftRoutes(vcCtx)) !== false || res.writableEnded) return;
+      }
+
+      // ---- VOOL Anchor: Detached Receipt Gate & Second Opinion Critic ----
+      if (
+        (await handleAnchorVerifyRoutes({
+          method, pathname, req, res, db, config, overrides, secretStore, memory, readJsonBody, sendJson,
+        })) !== false ||
+        res.writableEnded
+      ) {
+        return;
       }
 
       // ---- Privacy-Scrubbed Private Bug Reporter (Team-Only Triage) ----
@@ -4593,6 +4626,9 @@ export function isDirectCliEntry(metaUrl = import.meta.url, argv1 = process.argv
 }
 const isMain = isDirectCliEntry();
 if (isMain) {
+  if (process.env.GOBLIN_LAB_EVIDENCE_LEDGER === undefined) {
+    process.env.GOBLIN_LAB_EVIDENCE_LEDGER = '1';
+  }
   Promise.all([readStdinHandshake(), verifyRuntimePrerequisites()])
     .then(([hs, prereq]) => {
       if (!prereq.ok) {

@@ -567,14 +567,19 @@ export class OllamaClient {
           ? capabilities.includes('embedding') && !capabilities.includes('completion')
           : false;
 
-        const managedEnv = this._goblinManagedOllama ? this.resolveManagedDaemonEnv() : null;
+        const isMlxRunner =
+          String(details.runner || '').toLowerCase() === 'mlx' ||
+          String(details.format || '').toLowerCase() === 'safetensors';
+        const managedEnv = this._goblinManagedOllama && !isMlxRunner ? this.resolveManagedDaemonEnv() : null;
         const rawUserKv =
           typeof this._baseEnv?.OLLAMA_KV_CACHE_TYPE === 'string' && this._baseEnv.OLLAMA_KV_CACHE_TYPE.trim()
             ? this._baseEnv.OLLAMA_KV_CACHE_TYPE.trim().toLowerCase()
             : null;
-        const kvCacheType = managedEnv?.OLLAMA_KV_CACHE_TYPE
-          ? String(managedEnv.OLLAMA_KV_CACHE_TYPE).trim().toLowerCase()
-          : rawUserKv;
+        const kvCacheType = isMlxRunner
+          ? 'f16'
+          : managedEnv?.OLLAMA_KV_CACHE_TYPE
+            ? String(managedEnv.OLLAMA_KV_CACHE_TYPE).trim().toLowerCase()
+            : rawUserKv;
 
         const baseItem = {
           provider: 'ollama',
@@ -593,7 +598,7 @@ export class OllamaClient {
           is_embedding: isEmbedding,
           metadata_verified: show !== null,
           kv_geometry: extractGgufKvGeometry(show),
-          goblin_managed_ollama: Boolean(this._goblinManagedOllama),
+          goblin_managed_ollama: Boolean(this._goblinManagedOllama && !isMlxRunner),
           kv_cache_type: kvCacheType,
           runtime_safe_ctx_cap: this.getSafeNumCtxCap(name),
         };
@@ -961,8 +966,14 @@ function numOrNull(v) {
 
 function extractUsage(chunk, estimatedPromptTokens = null) {
   if (!chunk || typeof chunk !== 'object') return emptyUsage(estimatedPromptTokens);
+  const rawCached =
+    chunk.prompt_eval_cached_count !== undefined
+      ? chunk.prompt_eval_cached_count
+      : chunk.cached_tokens !== undefined
+        ? chunk.cached_tokens
+        : chunk.cache_tokens;
   const norm = normalizeReportedUsage({
-    promptTokens: chunk.prompt_eval_count, cachedTokens: chunk.prompt_eval_cached_count,
+    promptTokens: chunk.prompt_eval_count, cachedTokens: rawCached,
     cacheWriteTokens: null, providerCostUsd: null, evalTokens: chunk.eval_count,
   });
   const loadDurationNs = numOrNull(chunk.load_duration), promptEvalDurationNs = numOrNull(chunk.prompt_eval_duration);

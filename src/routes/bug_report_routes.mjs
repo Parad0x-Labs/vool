@@ -105,7 +105,7 @@ function buildPrefilledPublicIssueUrl({ cleanTitle, cleanBody, provenance, setti
   const prov = settings?.default_provider || 'ollama';
   const model = settings?.default_model || (prov === 'vool_cloud' ? 'vool/mind' : 'default');
   const shortSha = String(provenance?.git_commit || '').slice(0, 10);
-  const versionLine = `v${provenance?.version || '1.1.5'} Goblin${shortSha ? ` (${shortSha})` : ''} · ${prov} (${model})`;
+  const versionLine = `v${provenance?.version || '1.1.6'} Goblin${shortSha ? ` (${shortSha})` : ''} · ${prov} (${model})`;
 
   const sec1Match = cleanBody.match(/## 1\. What Happened\s+([\s\S]*?)(?=\n## 2\.|$)/);
   const sec2Match = cleanBody.match(/## 2\. Runtime & Environment\s+([\s\S]*?)$/);

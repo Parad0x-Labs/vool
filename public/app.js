@@ -8,6 +8,7 @@ import { isLegacyQwen25CoderModel, renderLegacyQwen25UpgradeNudge, renderLocalGe
 import { createUpdateNotifierController } from '/vool_update_notifier.js';
 import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, renderCpQrSvg } from '/vool_qr_and_resizers.js';
 import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
+import { buildAnchorTurnBar } from '/vool_anchor_ui.js';
 import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
@@ -5055,6 +5056,8 @@ function buildTurnElement(turn) {
     asstEl.appendChild(errDet);
     if (recoveryRow) asstEl.appendChild(recoveryRow);
   }
+  const anchorBar = buildAnchorTurnBar({ turn, api });
+  if (anchorBar) asstEl.appendChild(anchorBar);
   if (turn.status !== 'streaming' && (turn.metrics || turn.budget || turnToolCalls.length > 0)) {
     const act = document.createElement('details');
     act.className = 'activity-box';
@@ -12810,7 +12813,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.5';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.6';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -12818,7 +12821,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.restore();
 }
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.5';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.6';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }

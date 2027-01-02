@@ -256,7 +256,10 @@ export function resolveThinkParam({ thinkMode, toolsEnabled, userText, modelInfo
   if (thinkMode === 'off') return false;
   if (thinkMode === 'fast') {
     if (!toolsEnabled) return FAST_THINK_CUE_RE.test(String(userText || '')) ? undefined : false;
-    if (!isCloud && callIndex > 1 && !hadToolError) return false;
+    const isMlxOrSafetensors =
+      String(modelInfo?.details?.runner || '').toLowerCase() === 'mlx' ||
+      String(modelInfo?.details?.format || '').toLowerCase() === 'safetensors';
+    if (!isCloud && !isMlxOrSafetensors && callIndex > 1 && !hadToolError) return false;
   }
   return undefined;
 }

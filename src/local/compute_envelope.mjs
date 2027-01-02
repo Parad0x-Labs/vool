@@ -140,26 +140,34 @@ function parseNvidiaCsv(csv, { totalRamBytes = 0, platform = '', arch = '', isTe
       sawUnifiedNa = true; unifiedName = parts[0] || 'NVIDIA Unified GPU'; continue;
     }
     const nums = [];
+    let computeCap = null;
     let nameEnd = parts.length;
     for (let i = parts.length - 1; i >= 1; i--) {
-      if (/^\d+\.\d+$/.test(parts[i]) && Number(parts[i]) < 20 && nums.length === 0) { nameEnd = i; continue; }
+      if (/^\d+\.\d+$/.test(parts[i]) && Number(parts[i]) < 20 && nums.length === 0) {
+        computeCap = Number(parts[i]);
+        nameEnd = i;
+        continue;
+      }
       const n = Number(parts[i]);
       if (Number.isFinite(n)) { nums.unshift(n); nameEnd = i; } else break;
     }
     if (nums.length === 0) continue;
     const totalMib = nums[0], freeMib = nums.length >= 2 && nums[1] <= nums[0] ? nums[1] : null;
     const name = parts.slice(0, nameEnd).join(', ').trim() || 'NVIDIA CUDA GPU';
-    if (totalMib >= minCardMib) rows.push({ name, totalMib, freeMib });
+    if (totalMib >= minCardMib) rows.push({ name, totalMib, freeMib, computeCap });
   }
   if (rows.length > 0) {
     rows.sort((a, b) => b.totalMib - a.totalMib);
     const kept = rows.filter((r) => r.totalMib >= rows[0].totalMib * 0.5);
     const sumTotal = kept.reduce((s, r) => s + r.totalMib, 0);
     const sumFree = kept.every((r) => r.freeMib !== null) ? kept.reduce((s, r) => s + r.freeMib, 0) : null;
+    const caps = kept.map((r) => r.computeCap).filter((c) => typeof c === 'number' && Number.isFinite(c));
+    const minComputeCap = caps.length > 0 ? Math.min(...caps) : null;
     return {
       vramBytes: Math.round(sumTotal * MiB),
       vramFreeBytes: sumFree !== null ? Math.round(sumFree * MiB) : null,
       gpuModel: [...new Set(kept.map((r) => r.name))].join(' + ') || 'NVIDIA CUDA GPU',
+      ...(minComputeCap !== null ? { computeCap: minComputeCap } : {}),
       backend: 'cuda',
     };
   }

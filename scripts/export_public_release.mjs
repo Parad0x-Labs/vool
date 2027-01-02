@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { verifyOrRunPresubmitGate } from './ci_presubmit_gate.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,7 +64,7 @@ function parseOutArg() {
   const idx = process.argv.indexOf('--out');
   if (idx !== -1 && process.argv[idx + 1]) return path.resolve(process.argv[idx + 1]);
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.5'}`);
+  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.6'}`);
 }
 
 export function pruneRemovedRemoteFiles(outDir, candidates = []) {
@@ -146,7 +147,7 @@ function main() {
       execFileSync('git', ['clone', '--branch', 'main', remoteUrl, outDir], {
         env: gitEnv,
         stdio: 'ignore',
-        timeout: 20_000,
+        timeout: 90_000,
       });
       clonedFromRemote = true;
     } catch {
@@ -177,6 +178,7 @@ function main() {
     if (dirty) {
       throw new Error('Refusing --require-clean public release export: git status --porcelain is not clean.');
     }
+    verifyOrRunPresubmitGate();
   }
 
   const tracked = execFileSync(
@@ -275,6 +277,19 @@ function main() {
   execFileSync('git', ['tag', '-fa', tag, '-m', `VOOL Goblin ${tag}`], { cwd: outDir, env: gitEnv, stdio: 'ignore' });
 
   const commitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: outDir, encoding: 'utf8' }).trim();
+  const outTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: outDir, encoding: 'utf8' }).trim();
+  if (process.argv.includes('--require-clean')) {
+    fs.writeFileSync(path.join(outDir, '.git', '.vool_verified_tree'), `${outTree}\n`, 'utf8');
+  }
+  const hookDir = path.join(outDir, '.git', 'hooks');
+  fs.mkdirSync(hookDir, { recursive: true });
+  const hookPath = path.join(hookDir, 'pre-push');
+  fs.writeFileSync(
+    hookPath,
+    '#!/bin/sh\nset -e\nexec node "$(git rev-parse --show-toplevel)/scripts/ci_presubmit_gate.mjs"\n',
+    { mode: 0o755 },
+  );
+  fs.chmodSync(hookPath, 0o755);
   const commitCount = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: outDir, encoding: 'utf8' }).trim());
   console.log(
     JSON.stringify({

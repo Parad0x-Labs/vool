@@ -49,6 +49,7 @@ import {
 } from './doc_formats.mjs';
 import { safeSliceChars, searchTextLines, sliceTextLines, splitTextLines } from './text_slicing.mjs';
 import { buildSymbolOutlineSlice } from './code_outline.mjs';
+import { healMalformedToolCallJson } from './local/local_tool_healer.mjs';
 import { applyDisjointPreimageEdits, searchWorkspaceDirectoryGrep } from './workspace_search_edit.mjs';
 import { buildEvidenceClaimLedger } from './lab/evidence_ledger.mjs';
 import {
@@ -679,8 +680,13 @@ export function extractToolProposals({
         try {
           args = JSON.parse(args || '{}');
         } catch (err) {
-          parseError = `Malformed JSON arguments: ${err.message}`;
-          args = {};
+          const healed = healMalformedToolCallJson(args);
+          if (healed.ok) {
+            args = healed.value;
+          } else {
+            parseError = `Malformed JSON arguments: ${err.message}`;
+            args = {};
+          }
         }
       } else if (
         args &&
@@ -690,8 +696,13 @@ export function extractToolProposals({
         typeof args._raw === 'string' &&
         Object.keys(args).length === 1
       ) {
-        parseError = 'Malformed JSON arguments: streamed tool arguments could not be parsed as valid JSON.';
-        args = {};
+        const healed = healMalformedToolCallJson(args._raw);
+        if (healed.ok) {
+          args = healed.value;
+        } else {
+          parseError = 'Malformed JSON arguments: streamed tool arguments could not be parsed as valid JSON.';
+          args = {};
+        }
       }
       if (!args || typeof args !== 'object' || Array.isArray(args)) {
         if (!parseError) parseError = 'Tool arguments must be a JSON object.';
@@ -1016,7 +1027,7 @@ export class ToolExecutor {
       this.config?.workspaceBase &&
       isManagedScratchWorkspace(chat.workspace_root, this.config.workspaceBase)
     ) {
-      const wsDisplay = isCloudTurn ? '<vool-scratchpad>' : chat.workspace_root;
+      const wsDisplay = '<vool-scratchpad>';
       volatileLines.push(
         `Workspace path note: This chat is bound to VOOL's internal scratchpad ("${wsDisplay}" — NOT on the user's Desktop/Documents). For throwaway scripts/tests, work directly here; if the user asks to create a runnable project/app for their machine (e.g., on Desktop/Documents), call fs_request_folder_access(path="~/Desktop/<project-name>", create_if_missing=true) FIRST (or always include the exact \`cd "${wsDisplay}"\` path in run instructions).`,
       );

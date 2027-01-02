@@ -6,7 +6,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/vool-hero-title-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/vool-hero-title-light.png" />
-    <img src="docs/assets/vool-hero-title-light.png" alt="VOOL Goblin v1.1.5" height="62" />
+    <img src="docs/assets/vool-hero-title-light.png" alt="VOOL Goblin v1.1.6" height="62" />
   </picture>
 </p>
 
@@ -16,7 +16,7 @@
 
 <p align="center">
   <strong>A clean-sheet, local-first AI workstation for Desktop &amp; Terminal (<code>vool</code>). Not another wrapper around an agent framework.</strong><br />
-  Apache-2.0 · <code>68.2K</code> shipped SLOC · <code>0</code> npm dependencies · Native Tauri v2 (<code>~91 MiB</code> Win / <code>~117 MiB</code> Mac installed incl. Node 22 PQ-TLS, <code>~115 MiB</code> RAM) · <code>$0</code> Offline Local Models + Sterile Cloud Escalation.
+  Apache-2.0 · <code>70.2K</code> shipped SLOC · <code>0</code> npm dependencies · Native Tauri v2 (<code>~91 MiB</code> Win / <code>~117 MiB</code> Mac installed incl. Node 22 PQ-TLS, <code>~115 MiB</code> RAM) · <code>$0</code> Offline Local Models + Sterile Cloud Escalation.
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@
   <a href="#what-makes-vool-different"><strong>Why It's Different</strong></a> ·
   <a href="#install"><strong>Install</strong></a> ·
   <a href="#3-vool-cli-vool--terminal-ssh-vool-spark-plans-top-ups--gift-cards"><strong>VOOL CLI &amp; Spark</strong></a> ·
-  <a href="#inside-the-v113-workbench"><strong>Screenshots</strong></a> ·
+  <a href="#inside-the-v116-workbench"><strong>Screenshots</strong></a> ·
   <a href="#why-goblin-edition"><strong>9 Pillars</strong></a> ·
   <a href="#sealed-competitive-benchmarks"><strong>Benchmarks</strong></a> ·
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
@@ -62,11 +62,11 @@
 
 ## What Makes VOOL Different
 
-**VOOL Goblin (`v1.1.5`) is a clean-sheet, local-first AI workstation. Not another wrapper around an agent framework.**
+**VOOL Goblin (`v1.1.6`) is a clean-sheet, local-first AI workstation. Not another wrapper around an agent framework.**
 
 Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundreds of megabytes of third-party packages, and send your saved personal context to cloud servers on every message. VOOL is built around a much tighter integration boundary — one self-contained runtime where the desktop app, terminal CLI, local memory, sandboxed tools, and wire-level prompt caching are designed together from scratch:
 
-- **`68.2K` SLOC across the complete shipped product** — `48.0K` core engine (`68` modular Node.js 22 ESM files) + `19.2K` zero-build UI (`14` files) + `863` lines of Rust (`Tauri v2`) + `185` lines of CLI (`bin/vool`), excluding tests and build scripts.
+- **`70.2K` SLOC across the complete shipped product** — `48.8K` core engine (`75` modular Node.js 22 ESM files) + `20.0K` zero-build UI (`18` files) + `1,073` lines of Rust (`Tauri v2`) + `223` lines of CLI (`bin/vool`), excluding tests and build scripts.
 - **No Electron. Zero `npm` dependencies or `node_modules`.** Built directly on Node.js `>= 22.13.0` standard library modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:zlib`). Idles around `~90–120 MiB` RAM and emits `0` network packets on cold boot.
 - **Native Tauri v2 desktop shell + `vool` CLI** — `~91 MiB` Windows / `~117 MiB` macOS (`arm64`) installed (`23.6–42.9 MiB` installers; includes bundled Node 22 PQ-TLS runtime — VOOL's own shell + app is `<10 MiB`). Use the visual workbench on your desktop or run `vool` in any terminal or headless SSH session against the same local engine.
 - **Fully offline `$0` execution with local models** — probes Apple Metal / MLX, NVIDIA `CUDA`, AMD `ROCm`, and SSD speed in `<80 ms` to pick local models (`Ollama`, `LM Studio`, `llama.cpp`) that fit your hardware cleanly.
@@ -77,10 +77,10 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 ---
 
-## Inside the `v1.1.5` Workbench
+## Inside the `v1.1.6` Workbench
 
 <p align="center">
-  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.5 Workbench — VOOL Hybrid Smart Routing ($0 Local Gear + VOOL Mind Frontier with 1h KV Shield), VOOL Spark Pro 92% Fuel Pill, 94.2% KV Cache Hit, and Inline PNG Hot-Edit" width="100%" />
+  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.6 Workbench — VOOL Hybrid Smart Routing ($0 Local Gear + VOOL Mind Frontier with 1h KV Shield), VOOL Spark Pro 92% Fuel Pill, 94.2% KV Cache Hit, and Inline PNG Hot-Edit" width="100%" />
 </p>
 
 <table>
@@ -110,15 +110,15 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 Download, open, and run — no terminal setup or separate Node.js install required. Each **Tauri v2** bundle ships its own verified Node.js 22 runtime (`0` third-party dynamic libraries, hybrid Post-Quantum TLS enabled) and verifies 2-click updates via **Ed25519 + `SHA-256` + `SHA3-512`**, preserving all of your chats, local memories (`KYU`), skills, Vault backups, and OS Keychain secrets across upgrades.
 
-| Platform | Direct Release Asset (`v1.1.5` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
+| Platform | Direct Release Asset (`v1.1.6` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
 | :--- | :--- | :---: | :--- |
-| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.1.5_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/VOOL_1.1.5_AppleSilicon_arm64.dmg) | `40.9 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
-| **macOS (Intel `x86_64`)** | [`VOOL_1.1.5_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/VOOL_1.1.5_Intel_x64.dmg) | `42.9 MiB` | Native `x86_64` (`macOS 13+`) |
-| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.5_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/VOOL_1.1.5_x64-setup.exe) | `23.6 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager + `vool` PATH) |
-| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.1.5-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/vool-goblin-1.1.5-windows-x64.zip) | `35.8 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
-| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.1.5-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/vool-goblin-1.1.5-linux-universal.tar.gz) | `957 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
-| **macOS Universal Portable** | [`vool-goblin-1.1.5-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/vool-goblin-1.1.5-macos-universal.tar.gz) | `954 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
-| **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.5/goblin-desktop-latest.json) |
+| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.1.6_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/VOOL_1.1.6_AppleSilicon_arm64.dmg) | `41.0 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
+| **macOS (Intel `x86_64`)** | [`VOOL_1.1.6_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/VOOL_1.1.6_Intel_x64.dmg) | `42.9 MiB` | Native `x86_64` (`macOS 13+`) |
+| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.6_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/VOOL_1.1.6_x64-setup.exe) | `23.6 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager + `vool` PATH) |
+| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.1.6-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/vool-goblin-1.1.6-windows-x64.zip) | `35.8 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.1.6-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/vool-goblin-1.1.6-linux-universal.tar.gz) | `971 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.1.6-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/vool-goblin-1.1.6-macos-universal.tar.gz) | `969 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.6/goblin-desktop-latest.json) |
 
 > **macOS Gatekeeper Note (Unsigned Open-Source Build):** macOS `.dmg` releases are currently unsigned/non-notarized Apache-2.0 community builds. Verify the `SHA256SUMS.txt` checksum above (or run directly from source below), then clear Apple's download quarantine once after dragging `VOOL.app` to `/Applications`:
 > ```bash
@@ -303,11 +303,11 @@ Outside developers can understand the entire codebase in 5 minutes and get CI fe
 
 - **Zero unvetted 3rd-party skill downloads:** Community `SKILL.md` recipes are proposed via audited GitHub Issue/PR templates ([Propose a Skill Recipe →](.github/ISSUE_TEMPLATE/skill_submission.yml)) and signed **VOOL Armory** packs (`vool.dev/armory`), never pulled blindly from public npm/community registries.
 - **Full cross-OS runtime, Seatbelt, CSP & headless browser PR checks finish in `< 90 seconds`** with zero `npm install` or external test runners.
-- **68 focused ESM modules in `src/` (`48.0K` net executable SLOC, `<= 400` LOC modular sub-packages)**, **`bin/vool` CLI (`185` SLOC)**, **14 zero-build vanilla DOM/CSS files in `public/` (`19.2K` SLOC)**, and an **`863`-SLOC Rust Tauri v2 shell** (`68.2K` total shipped product SLOC) — one self-contained codebase you can read and audit end-to-end without chasing external dependency trees.
+- **75 focused ESM modules in `src/` (`48.8K` net executable SLOC, `<= 400` LOC modular sub-packages)**, **`bin/vool` CLI (`223` SLOC)**, **18 zero-build vanilla DOM/CSS files in `public/` (`20.0K` SLOC)**, and a **`1,073`-SLOC Rust Tauri v2 shell** (`70.2K` total shipped product SLOC) — one self-contained codebase you can read and audit end-to-end without chasing external dependency trees.
 
 | Want to... | Start here |
 | :--- | :--- |
-| **Understand the 68-module engine layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
+| **Understand the 75-module engine layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
 | **Verify every PQ-TLS, Seatbelt, cache & privacy claim offline** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
 | **Inspect our 21-family KV prompt-caching wire rules** | [OpenRouter Engineering Rules (`docs/OPENROUTER-ENGINEERING-RULES.md`)](docs/OPENROUTER-ENGINEERING-RULES.md) |
 | **Submit a bug fix, UI polish, or `SKILL.md` recipe PR** | [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) |
