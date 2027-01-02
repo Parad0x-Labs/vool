@@ -47,20 +47,36 @@ Before opening or approving any PR, explicitly verify its **blast radius** acros
 - **Cross-OS Parity:** Does it behave identically on macOS, Linux, and Windows (`windowsHide: true`, NTFS paths, CRLF)?
 - **Persistence & Restart:** Are `node:sqlite` migrations additive/idempotent, and does state survive server restart cleanly?
 
-Run all applicable offline checks locally before pushing (`$0.00` spend, zero Keychain prompts):
+Run the **full tree-locked CI presubmit mirror** locally **after your very last edit** before pushing (`$0.00` spend, zero Keychain prompts):
 
 ```bash
-# Full deterministic Node 22 test suite
-GOBLIN_SECRET_STORE=memory npm test
+# Mirrors GitHub Actions Job 1 (0 deps, <=400 LOC cap, strict recursive CSP, Cargo/package version parity),
+# Job 2 (all recursive tests/**/*.test.mjs suites), and Job 3 (cargo test --locked), then stamps .git/.vool_verified_tree
+node scripts/ci_presubmit_gate.mjs
 
 # Auth-strict CLI & loopback session suite (if touching bin/, src/cli/, src/server.mjs, or src/authority.mjs)
 env -u GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK npm run test:f021
 
 # Controller / packaging smoke (if touching goblin.sh, goblin.cmd, or packaging/)
 ./goblin.sh smoke
-
-# Tauri v2 Rust shell (if touching desktop/src-tauri/)
-cd desktop/src-tauri && cargo test --lib && cargo clippy --lib -- -D warnings
 ```
 
-Keep diffs surgical, minimal, and confined to the owning module (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+---
+
+## 4. How to Prepare & Push a Zero-Red-CI Pull Request
+
+1. **Never Edit After Running Tests Without Re-Running `ci_presubmit_gate.mjs`:**
+   - The #1 cause of preventable red CI runs is running `npm test`, making a "tiny 2-line follow-up edit," and pushing only a single test file.
+   - Commit your final diff first, then run `node scripts/ci_presubmit_gate.mjs` against the exact `HEAD^{tree}` you are about to push. If even 1 byte changes afterward, re-run `node scripts/ci_presubmit_gate.mjs`.
+   - Install the local tree-locked hook once in any clone so `git push` enforces this automatically:
+     ```bash
+     printf '#!/bin/sh\nset -e\nexec node "$(git rev-parse --show-toplevel)/scripts/ci_presubmit_gate.mjs"\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+     ```
+2. **One Focused Change Per PR & Minimal Diff Surface:**
+   - Scope each PR to a single bug fix or cohesive capability on a clean branch (`fix/<scope>-<slug>`, `feat/<scope>-<slug>`, or `docs/<slug>`) rebased onto latest `origin/main`.
+   - Keep diffs surgical and confined to the owning module (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Do not mix unrelated refactors, formatting sweeps, or version bumps into a feature/bugfix PR.
+3. **Strict Technical Engineering Tone (Zero Chat Slang or Hype Copy):**
+   - Write commit titles (`fix(authority): ...`, `feat(local): ...`), PR descriptions, code comments, and documentation in clear, neutral, factual engineering prose.
+   - **Never** copy conversational user prompt slang, internal chat nicknames, or marketing/hype superlatives into commit messages, PR bodies, changelogs, test names, or source comments. State the exact root cause, affected module/line boundary, security/cache invariants preserved, and verification command.
+4. **Complete `.github/PULL_REQUEST_TEMPLATE.md` Honestly:**
+   - Fill out every applicable item in the **Blast-Radius Audit** (`KV Cache & Wire Format`, `Authority / Seatbelt / NTFS`, `Cross-OS Parity`, `SQLite & Restart Recovery`) with concrete technical facts rather than leaving blank checkboxes.

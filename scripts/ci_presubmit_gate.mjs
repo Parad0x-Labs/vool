@@ -135,6 +135,26 @@ function runNodeMatrixMirror() {
 
 function runCargoGate() {
   if (process.argv.includes('--skip-cargo')) return;
+  const hasCargo = spawnSync('cargo', ['--version'], { cwd: REPO_ROOT, stdio: 'ignore' }).status === 0;
+  if (!hasCargo) {
+    let rustTouched = false;
+    try {
+      const diff = execFileSync('git', ['diff', '--name-only', 'HEAD~1...HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
+      rustTouched = /^desktop\/src-tauri\//m.test(diff);
+    } catch {}
+    if (rustTouched) fail('desktop/src-tauri/ was modified, so Rust/Cargo is required to run cargo test --locked.');
+    console.log('[CI-PRESUBMIT] cargo not found on PATH (desktop/src-tauri untouched — skipping local Rust check).');
+    return;
+  }
+  const binDir = path.join(REPO_ROOT, 'desktop', 'src-tauri', 'binaries');
+  const hasSidecar = fs.existsSync(binDir) && fs.readdirSync(binDir).some((f) => f.startsWith('vool-goblin-node-'));
+  if (!hasSidecar) {
+    const stage = spawnSync(process.execPath, ['desktop/scripts/stage_desktop_runtime.mjs'], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    if (stage.status !== 0) fail(`Failed to stage desktop runtime before cargo test (exit=${stage.status}).`);
+  }
   const cargoCheck = spawnSync('cargo', ['test', '--locked', '--manifest-path', 'desktop/src-tauri/Cargo.toml'], {
     cwd: REPO_ROOT,
     stdio: 'inherit',

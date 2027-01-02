@@ -76,15 +76,18 @@ No 2-hour CI queues here:
 
 ---
 
-## 6. Submitting Your Pull Request
+## 6. Submitting a Zero-Red-CI Pull Request
 
-1. Create a focused branch (`fix/short-description` or `feat/short-description`).
-2. Add or update a deterministic test in `tests/` covering both the fix and relevant edge/refusal cases.
-3. Run `GOBLIN_SECRET_STORE=memory npm test` (plus `./goblin.sh smoke` if touching startup/packaging) and verify the real user workflow end-to-end — passing unit checks never substitutes for testing the live UX.
-4. Ensure no personal filesystem paths (`/Users/...`), API keys, or `profile/` databases are staged.
-5. Open your PR using the repository PR template!
+1. Create a focused branch off latest `main` (`fix/short-description`, `feat/short-description`, or `docs/short-description`) and install the local tree-locked `pre-push` gate once:
+   ```bash
+   printf '#!/bin/sh\nset -e\nexec node "$(git rev-parse --show-toplevel)/scripts/ci_presubmit_gate.mjs"\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+   ```
+2. Add or update a deterministic `node:test` suite in `tests/` covering both the happy path and edge/refusal cases (`0` Python test scripts, `0` source-file regex greps).
+3. **After your very last edit is committed**, run `node scripts/ci_presubmit_gate.mjs` (plus `env -u GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK npm run test:f021` if touching CLI/auth, and `./goblin.sh smoke` if touching startup/packaging) and verify the real user workflow end-to-end. Never make a post-test edit and push without re-running `ci_presubmit_gate.mjs`.
+4. Ensure zero personal filesystem paths (`/Users/...`, `C:\Users\...`), API keys, or `profile/` databases are staged, and keep commit messages + PR descriptions strictly factual and technical (conventional commits such as `fix(ui): ...`; no informal chat slang or hype phrasing).
+5. Open your PR using `.github/PULL_REQUEST_TEMPLATE.md` with the Blast-Radius Audit filled in.
 
-> **Using an AI coding assistant (Claude Code, Codex, Gemini, Cursor)?** Point it at [AGENTS.md](AGENTS.md) first so its edits automatically follow VOOL's zero-dependency and CSP rules.
+> **Using an AI coding assistant (Claude Code, Codex, Gemini, Cursor)?** Point it at [AGENTS.md](AGENTS.md) first so its edits, tests, presubmit checks, and PR prose automatically follow VOOL's engineering standards.
 
 ---
 
