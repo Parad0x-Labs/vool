@@ -93,6 +93,9 @@ function runStaticGate() {
       if (/\.replace\(\s*\/\\\.\//.test(txt)) {
         fail(`CodeQL js/incomplete-sanitization risk (.replace(/\\./g, ...)) in ${path.relative(REPO_ROOT, p)}; use full regex escape [.*+?^\${}()|[\\]\\\\] or String.includes()`);
       }
+      if (/\bAIza[0-9A-Za-z_-]{35}\b|\bghp_[A-Za-z0-9]{36}\b|\bAKIA[0-9A-Z]{16}\b/.test(txt)) {
+        fail(`GitHub Secret-Scanner literal token shape detected in ${path.relative(REPO_ROOT, p)}; split dummy test fixture prefixes (e.g. ['AIza', '...'].join(''))`);
+      }
     }
   }
 
