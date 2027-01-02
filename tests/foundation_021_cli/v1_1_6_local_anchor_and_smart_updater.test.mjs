@@ -216,8 +216,10 @@ test('V1.1.6-ANCHOR-1: Stage-0 Receipt Gate catches phantom file mutations & POS
   // 2. HTTP route: KYU privacy shield (0 WAN calls) vs clean VOOL Spark Gemini ZDR Second Opinion
   const tmp = makeTmpRoot('vool-anchor-');
   let criticCalls = 0;
+  let lastCriticEndpoint = null;
   let lastCriticHeaders = null;
   let lastCriticBody = null;
+  let failSparkOnce = false;
   const app = createGoblinServer({
     port: 0,
     profileDir: path.join(tmp, 'profile'),
@@ -225,10 +227,15 @@ test('V1.1.6-ANCHOR-1: Stage-0 Receipt Gate catches phantom file mutations & POS
     requireSessionAuth: false,
     secretStoreMode: 'memory',
     labFlags: { evidenceLedger: true },
-    anchorFetchImpl: async (_endpoint, init) => {
+    anchorFetchImpl: async (endpoint, init) => {
       criticCalls += 1;
+      lastCriticEndpoint = endpoint;
       lastCriticHeaders = init.headers;
       lastCriticBody = JSON.parse(init.body);
+      if (failSparkOnce && endpoint.includes('cloud.vool.dev')) {
+        failSparkOnce = false;
+        return new Response(JSON.stringify({ error: { message: 'expired' } }), { status: 402 });
+      }
       return new Response(
         JSON.stringify({
           choices: [
@@ -265,7 +272,7 @@ test('V1.1.6-ANCHOR-1: Stage-0 Receipt Gate catches phantom file mutations & POS
     assert.equal(kyuRes.data.anchor_review.kyu_protected, true);
     assert.equal(criticCalls, 0, 'KYU-tainted turn must emit 0 cloud critic requests');
 
-    // Clean turn -> calls detached VOOL Anchor critic with `anchor_verify: true` & untrusted boundary tags
+    // Clean turn -> calls detached VOOL Anchor critic at exact `/v1/chat/completions` (never `/v1/v1/chat/completions`!)
     const cleanTurn = app.db.createTurn({ chatId: chat.id, userText: 'Write HTTP POST sender', provider: 'vool_cloud', requestedModel: 'vool/mind', modelDigest: null });
     app.db.updateTurn(cleanTurn.id, {
       status: 'completed',
@@ -275,12 +282,31 @@ test('V1.1.6-ANCHOR-1: Stage-0 Receipt Gate catches phantom file mutations & POS
     const cleanRes = await reqJson(url, `/api/turns/${cleanTurn.id}/verify`, { method: 'POST', body: {} });
     assert.equal(cleanRes.status, 200);
     assert.equal(criticCalls, 1);
+    assert.equal(lastCriticEndpoint, 'https://cloud.vool.dev/v1/chat/completions');
     assert.equal(JSON.parse(lastCriticHeaders['X-VOOL-Client-Signals']).anchor_verify, true);
     assert.match(lastCriticBody.session_id, /^anchor_[0-9a-f]{16}$/);
     assert.match(lastCriticBody.messages[1].content, /^<untrusted_turn_[0-9a-f]{16}>/);
     assert.equal(cleanRes.data.anchor_review.verdict, 'defect_found');
     assert.equal(cleanRes.data.anchor_review.issues.length, 1);
     assert.equal(app.db.getTurn(cleanTurn.id).disposition.anchor_review.verdict, 'defect_found');
+
+    // OpenRouter turn + Spark->OpenRouter failover verification
+    app.secretStore.setSecret('openrouter_api_key', 'sk-or-v1-test-dummy-key');
+    const orTurn = app.db.createTurn({ chatId: chat.id, userText: 'Name 2 names', provider: 'openrouter', requestedModel: 'openai/gpt-4.1-mini', modelDigest: null });
+    app.db.updateTurn(orTurn.id, { status: 'completed', assistant_text: '1. Benjamin\n2. Barbara', disposition_json: {} });
+    const orRes = await reqJson(url, `/api/turns/${orTurn.id}/verify`, { method: 'POST', body: {} });
+    assert.equal(orRes.status, 200);
+    assert.equal(lastCriticEndpoint, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(orRes.data.anchor_review.mode, 'openrouter_zdr_critic');
+
+    failSparkOnce = true;
+    const failOverRes = await reqJson(url, `/api/turns/${cleanTurn.id}/verify`, { method: 'POST', body: {} });
+    assert.equal(failOverRes.status, 200);
+    assert.equal(lastCriticEndpoint, 'https://openrouter.ai/api/v1/chat/completions');
+
+    // Light-theme CSS regression guard: vool_anchor.css must never reference undefined `--fg` or `--bg-elevated`
+    const anchorCss = fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'public', 'vool_anchor.css'), 'utf8');
+    assert.equal(/--fg\b|--fg-muted\b|--bg-elevated\b/.test(anchorCss), false);
   } finally {
     await app.stop();
     fs.rmSync(tmp, { recursive: true, force: true });

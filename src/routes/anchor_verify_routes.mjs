@@ -1,15 +1,5 @@
 /**
- * VOOL Anchor — Deterministic Receipt Gate & Detached Opt-In Gemini ZDR `"Second Opinion"` Critic (`<= 300` LOC)
- *
- * Security, Privacy (`KYU`) & KV-Cache Invariants:
- *   1. Never runs automatically on every turn; runs ONLY on settled (`completed` / `partial`) turns when clicked
- *      (`POST /api/turns/:id/verify`), so active SSE streams and warm chat KV prefixes are NEVER mutated or murdered.
- *   2. Hard `KYU` & Air-Gap Lock: When `VOOL_OFFLINE_ONLY=1` OR the turn touched local private memory while
- *      `cloud_memory_policy !== 'allow_ordinary'`, refuses cloud egress (`0` WAN bytes) and returns Stage-0
- *      deterministic receipt verification (`kyu_local_receipt_only`).
- *   3. Never runs a `<= 9B` local model as a code critic (proven `37.5%` false-alarm rate in Wave-3 `RES-2B`).
- *   4. Neutralizes `JudgeDeceiver` prompt injection inside untrusted tool outputs via randomized 128-bit boundary tags,
- *      and never allows LLM prose to override a deterministic Stage-0 `contradicted_by_receipt` failure.
+ * VOOL Anchor — Deterministic Receipt Gate & Detached Opt-In Gemini ZDR "Second Opinion" Critic (<= 300 LOC)
  */
 import crypto from 'node:crypto';
 import { buildEvidenceClaimLedger } from '../lab/evidence_ledger.mjs';
@@ -18,6 +8,11 @@ import { createBugReportScrubber } from './bug_report_routes.mjs';
 
 const MEMORY_TOOLS = new Set(['memory_remember', 'memory_recall', 'memory_forget', 'continuity_manage']);
 const TURN_VERIFY_RE = /^\/api\/turns\/([^/]+)\/verify$/;
+
+function buildChatCompletionsEndpoint(rawBase) {
+  const base = String(rawBase || '').trim().replace(/\/+$/, '');
+  return /\/v1$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+}
 
 function isTurnKyuTainted(turn, toolCalls = [], settings = {}) {
   if (String(settings?.cloud_memory_policy || 'exclude_all') === 'allow_ordinary') return false;
@@ -197,56 +192,64 @@ export async function handleAnchorVerifyRoutes({
     });
 
     const fetchImpl = overrides?.anchorFetchImpl || globalThis.fetch;
-    const useSpark = Boolean(voolCloudToken);
-    const endpoint = useSpark
-      ? `${resolveEffectiveVoolCloudBaseUrl(settings, config).replace(/\/+$/, '')}/v1/chat/completions`
-      : `${resolveEffectiveCloudBaseUrl(settings, config).replace(/\/+$/, '')}/chat/completions`;
-    const reqModel = useSpark
-      ? (deep ? 'vool/frontier' : 'vool/fast')
-      : (deep ? 'google/gemini-4-hydrogen' : 'google/gemini-3.5-flash-lite');
-
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${useSpark ? voolCloudToken : openRouterKey}`,
-      ...(useSpark ? { 'X-VOOL-Client-Signals': JSON.stringify({ anchor_verify: true }) } : {}),
-    };
-    const upstreamBody = {
-      model: reqModel,
-      stream: false,
-      temperature: 0,
-      max_tokens: 900,
-      session_id: `anchor_${nonce}`,
-      messages: [
-        { role: 'system', content: criticSystem },
-        { role: 'user', content: `${boundaryOpen}\n${criticUserPayload}\n${boundaryClose}` },
-      ],
-      ...(!useSpark ? { provider: { data_collection: 'deny' } } : {}),
-    };
+    const preferOpenRouter = String(turn?.provider || '').toLowerCase() === 'openrouter' && Boolean(openRouterKey);
+    const lanes = preferOpenRouter
+      ? [...(openRouterKey ? ['openrouter'] : []), ...(voolCloudToken ? ['vool_cloud'] : [])]
+      : [...(voolCloudToken ? ['vool_cloud'] : []), ...(openRouterKey ? ['openrouter'] : [])];
 
     const t0 = performance.now();
-    let upstreamRes;
-    try {
-      upstreamRes = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(upstreamBody),
-        signal: AbortSignal.timeout(25_000),
-      });
-    } catch (err) {
-      sendJson(res, 502, {
-        ok: false,
-        error_code: 'anchor_upstream_unreachable',
-        error: `Second Opinion critic could not reach cloud endpoint: ${err?.message || 'network error'}`,
-      });
-      return true;
+    let upstreamRes = null;
+    let usedSpark = false;
+    let reqModel = '';
+    let lastNetErr = null;
+
+    for (const lane of lanes) {
+      const isSpark = lane === 'vool_cloud';
+      const endpoint = isSpark
+        ? buildChatCompletionsEndpoint(resolveEffectiveVoolCloudBaseUrl({ config, settings }))
+        : buildChatCompletionsEndpoint(resolveEffectiveCloudBaseUrl({ config, settings }));
+      const candidateModel = isSpark
+        ? (deep ? 'vool/frontier' : 'vool/fast')
+        : (deep ? 'google/gemini-4-hydrogen' : 'google/gemini-3.5-flash-lite');
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${isSpark ? voolCloudToken : openRouterKey}`,
+        ...(isSpark ? { 'X-VOOL-Client-Signals': JSON.stringify({ anchor_verify: true }) } : {}),
+      };
+      const upstreamBody = {
+        model: candidateModel,
+        stream: false,
+        temperature: 0,
+        max_tokens: 900,
+        session_id: `anchor_${nonce}`,
+        messages: [
+          { role: 'system', content: criticSystem },
+          { role: 'user', content: `${boundaryOpen}\n${criticUserPayload}\n${boundaryClose}` },
+        ],
+        ...(!isSpark ? { provider: { data_collection: 'deny' } } : {}),
+      };
+      try {
+        const resCand = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(upstreamBody),
+          signal: AbortSignal.timeout(25_000),
+        });
+        upstreamRes = resCand;
+        usedSpark = isSpark;
+        reqModel = candidateModel;
+        if (resCand.ok) break;
+      } catch (err) {
+        lastNetErr = err;
+      }
     }
 
+    if (!upstreamRes) {
+      sendJson(res, 502, { ok: false, error_code: 'anchor_upstream_unreachable', error: `Second Opinion critic could not reach cloud endpoint: ${lastNetErr?.message || 'network error'}` });
+      return true;
+    }
     if (!upstreamRes.ok) {
-      sendJson(res, upstreamRes.status === 402 ? 402 : 502, {
-        ok: false,
-        error_code: upstreamRes.status === 402 ? 'insufficient_credits' : 'anchor_upstream_error',
-        error: `Second Opinion critic returned HTTP ${upstreamRes.status}.`,
-      });
+      sendJson(res, upstreamRes.status === 402 ? 402 : 502, { ok: false, error_code: upstreamRes.status === 402 ? 'insufficient_credits' : 'anchor_upstream_error', error: `Second Opinion critic returned HTTP ${upstreamRes.status}.` });
       return true;
     }
 
@@ -263,11 +266,11 @@ export async function handleAnchorVerifyRoutes({
 
     review = {
       schema: 'vool.anchor.v1',
-      mode: useSpark ? 'vool_spark_zdr_critic' : 'openrouter_zdr_critic',
+      mode: usedSpark ? 'vool_spark_zdr_critic' : 'openrouter_zdr_critic',
       kyu_protected: false,
       deep,
       verdict: finalVerdict,
-      critic_model: useSpark ? (deep ? 'VOOL Anchor Deep (ZDR)' : 'VOOL Anchor Fast (ZDR)') : reqModel,
+      critic_model: usedSpark ? (deep ? 'VOOL Anchor Deep (ZDR)' : 'VOOL Anchor Fast (ZDR)') : reqModel,
       latency_ms: latencyMs,
       checked_at: new Date().toISOString(),
       receipt_verified_count: ledger.verified_count,
