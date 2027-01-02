@@ -4,6 +4,8 @@
 import crypto from 'node:crypto';
 import { buildEvidenceClaimLedger } from '../lab/evidence_ledger.mjs';
 import { resolveEffectiveCloudBaseUrl, resolveEffectiveVoolCloudBaseUrl } from '../scheduler.mjs';
+import { DIRECT_PROVIDER_IDS, getDirectProviderSpec, isDirectCloudProvider, resolveDirectProviderBaseUrl } from '../cloud/direct_provider_registry.mjs';
+import { normalizeAnthropicRootUrl } from '../cloud/anthropic_direct_client.mjs';
 import { createBugReportScrubber } from './bug_report_routes.mjs';
 
 const MEMORY_TOOLS = new Set(['memory_remember', 'memory_recall', 'memory_forget', 'continuity_manage']);
@@ -11,7 +13,7 @@ const TURN_VERIFY_RE = /^\/api\/turns\/([^/]+)\/verify$/;
 
 function buildChatCompletionsEndpoint(rawBase) {
   const base = String(rawBase || '').trim().replace(/\/+$/, '');
-  return /\/v1$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+  return /\/(?:v1|openai)$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
 }
 
 function isTurnKyuTainted(turn, toolCalls = [], settings = {}) {
@@ -134,7 +136,11 @@ export async function handleAnchorVerifyRoutes({
     secretStore?.getSecret?.('vool_cloud_token') || secretStore?.getSecret?.('vool_cloud_pass_token') || '',
   ).trim();
   const openRouterKey = String(secretStore?.getSecret?.('openrouter_api_key') || '').trim();
-  const hasCloudCred = !offlineLocked && !kyuTainted && Boolean(voolCloudToken || openRouterKey);
+  const configuredDirectIds = DIRECT_PROVIDER_IDS.filter((id) => {
+    const sp = getDirectProviderSpec(id);
+    return Boolean(sp && String(secretStore?.getSecret?.(sp.secretKey) || '').trim());
+  });
+  const hasCloudCred = !offlineLocked && !kyuTainted && Boolean(voolCloudToken || openRouterKey || configuredDirectIds.length > 0);
 
   const deterministicIssues = contradictions.map((c) => ({
     severity: 'high',
@@ -192,42 +198,65 @@ export async function handleAnchorVerifyRoutes({
     });
 
     const fetchImpl = overrides?.anchorFetchImpl || globalThis.fetch;
-    const preferOpenRouter = String(turn?.provider || '').toLowerCase() === 'openrouter' && Boolean(openRouterKey);
-    const lanes = preferOpenRouter
+    const turnProv = String(turn?.provider || '').toLowerCase();
+    const preferDirect = isDirectCloudProvider(turnProv) && configuredDirectIds.includes(turnProv) ? turnProv : null;
+    const preferOpenRouter = turnProv === 'openrouter' && Boolean(openRouterKey);
+    const baseLanes = preferOpenRouter
       ? [...(openRouterKey ? ['openrouter'] : []), ...(voolCloudToken ? ['vool_cloud'] : [])]
       : [...(voolCloudToken ? ['vool_cloud'] : []), ...(openRouterKey ? ['openrouter'] : [])];
+    const lanes = [...new Set([...(preferDirect ? [preferDirect] : []), ...baseLanes, ...configuredDirectIds])];
 
     const t0 = performance.now();
     let upstreamRes = null;
-    let usedSpark = false;
+    let usedLane = '';
     let reqModel = '';
     let lastNetErr = null;
 
     for (const lane of lanes) {
       const isSpark = lane === 'vool_cloud';
-      const endpoint = isSpark
-        ? buildChatCompletionsEndpoint(resolveEffectiveVoolCloudBaseUrl({ config, settings }))
-        : buildChatCompletionsEndpoint(resolveEffectiveCloudBaseUrl({ config, settings }));
-      const candidateModel = isSpark
-        ? (deep ? 'vool/frontier' : 'vool/fast')
-        : (deep ? 'google/gemini-4-hydrogen' : 'google/gemini-3.5-flash-lite');
-      const headers = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${isSpark ? voolCloudToken : openRouterKey}`,
-        ...(isSpark ? { 'X-VOOL-Client-Signals': JSON.stringify({ anchor_verify: true }) } : {}),
-      };
-      const upstreamBody = {
-        model: candidateModel,
-        stream: false,
-        temperature: 0,
-        max_tokens: 900,
-        session_id: `anchor_${nonce}`,
-        messages: [
-          { role: 'system', content: criticSystem },
-          { role: 'user', content: `${boundaryOpen}\n${criticUserPayload}\n${boundaryClose}` },
-        ],
-        ...(!isSpark ? { provider: { data_collection: 'deny' } } : {}),
-      };
+      const directSpec = getDirectProviderSpec(lane);
+      const directKey = directSpec ? String(secretStore?.getSecret?.(directSpec.secretKey) || '').trim() : '';
+      const isAnthropicDirect = directSpec?.protocol === 'anthropic';
+      const directBase = directSpec ? resolveDirectProviderBaseUrl(lane, { overrides }) : '';
+      const endpoint = isAnthropicDirect
+        ? `${normalizeAnthropicRootUrl(directBase)}/v1/messages`
+        : directSpec
+          ? buildChatCompletionsEndpoint(directBase)
+          : isSpark
+            ? buildChatCompletionsEndpoint(resolveEffectiveVoolCloudBaseUrl({ config, settings }))
+            : buildChatCompletionsEndpoint(resolveEffectiveCloudBaseUrl({ config, settings }));
+      const candidateModel = directSpec
+        ? (deep ? directSpec.anchorDeepModel : directSpec.anchorFastModel)
+        : isSpark
+          ? (deep ? 'vool/frontier' : 'vool/fast')
+          : (deep ? 'google/gemini-4-hydrogen' : 'google/gemini-3.5-flash-lite');
+      const headers = isAnthropicDirect
+        ? { 'Content-Type': 'application/json', 'x-api-key': directKey, 'anthropic-version': '2023-06-01' }
+        : {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${directSpec ? directKey : isSpark ? voolCloudToken : openRouterKey}`,
+            ...(isSpark ? { 'X-VOOL-Client-Signals': JSON.stringify({ anchor_verify: true }) } : {}),
+          };
+      const upstreamBody = isAnthropicDirect
+        ? {
+            model: candidateModel,
+            max_tokens: 900,
+            temperature: 0,
+            system: criticSystem,
+            messages: [{ role: 'user', content: `${boundaryOpen}\n${criticUserPayload}\n${boundaryClose}` }],
+          }
+        : {
+            model: candidateModel,
+            stream: false,
+            temperature: 0,
+            max_tokens: 900,
+            ...(!directSpec ? { session_id: `anchor_${nonce}` } : {}),
+            messages: [
+              { role: 'system', content: criticSystem },
+              { role: 'user', content: `${boundaryOpen}\n${criticUserPayload}\n${boundaryClose}` },
+            ],
+            ...(!isSpark && !directSpec ? { provider: { data_collection: 'deny' } } : {}),
+          };
       try {
         const resCand = await fetchImpl(endpoint, {
           method: 'POST',
@@ -236,7 +265,7 @@ export async function handleAnchorVerifyRoutes({
           signal: AbortSignal.timeout(25_000),
         });
         upstreamRes = resCand;
-        usedSpark = isSpark;
+        usedLane = lane;
         reqModel = candidateModel;
         if (resCand.ok) break;
       } catch (err) {
@@ -254,7 +283,10 @@ export async function handleAnchorVerifyRoutes({
     }
 
     const data = await upstreamRes.json().catch(() => null);
-    const rawReply = data?.choices?.[0]?.message?.content || '';
+    const rawReply =
+      data?.choices?.[0]?.message?.content ||
+      (Array.isArray(data?.content) ? data.content.find((b) => b?.type === 'text')?.text : '') ||
+      '';
     const parsed = parseCriticJsonResponse(rawReply);
     const latencyMs = Math.round(performance.now() - t0);
 
@@ -264,9 +296,11 @@ export async function handleAnchorVerifyRoutes({
         ? 'defect_found'
         : parsed?.verdict || (mergedIssues.length > 0 ? 'defect_found' : 'uncertain');
 
+    const usedSpark = usedLane === 'vool_cloud';
+    const usedDirect = isDirectCloudProvider(usedLane);
     review = {
       schema: 'vool.anchor.v1',
-      mode: usedSpark ? 'vool_spark_zdr_critic' : 'openrouter_zdr_critic',
+      mode: usedSpark ? 'vool_spark_zdr_critic' : usedDirect ? `${usedLane}_direct_critic` : 'openrouter_zdr_critic',
       kyu_protected: false,
       deep,
       verdict: finalVerdict,

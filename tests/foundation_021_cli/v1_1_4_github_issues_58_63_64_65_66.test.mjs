@@ -677,7 +677,7 @@ test('Issue #66: Server start & UI boot do NOT wake local Ollama when default_pr
     const helperModules = [
       '/markdown.js', '/charts.js', '/icons.js', '/vool_mind_pills.js', '/vool_recovery_card.js',
       '/vool_gift_ui.js', '/vool_local_gear.js', '/vool_update_notifier.js', '/vool_qr_and_resizers.js',
-      '/vool_bug_report_ui.js', '/vool_anchor_ui.js', '/vool_custom_palette.js', '/vool_transcript_reconciler.js', '/i18n.js',
+      '/vool_bug_report_ui.js', '/vool_anchor_ui.js', '/vool_custom_palette.js', '/vool_transcript_reconciler.js', '/vool_direct_providers.js', '/i18n.js',
     ];
     const elements = new Map();
     const makeNode = (tag = 'div', id = '') => {

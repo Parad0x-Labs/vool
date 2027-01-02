@@ -1,4 +1,5 @@
 import { nowIso } from './db.mjs';
+import { isDirectCloudProvider, resolveDirectProviderBaseUrl } from './cloud/direct_provider_registry.mjs';
 /**
  * Deterministic Global Resource Scheduler for VOOL 1.0 GOBLIN (FOUNDATION-013).
  *
@@ -58,6 +59,7 @@ export function resolveEffectiveProviderBaseUrl({
   const p = String(provider || 'ollama').toLowerCase();
   if (p === 'openrouter') return resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl });
   if (p === 'vool_cloud') return resolveEffectiveVoolCloudBaseUrl({ config, settings, pinnedBaseUrl });
+  if (isDirectCloudProvider(p)) return resolveDirectProviderBaseUrl(p, { overrides: config, pinnedBaseUrl });
   if (p === 'local_openai') {
     return resolveEffectiveLocalOpenAiBaseUrl({ config, settings, pinnedBaseUrl: pinnedBaseUrl || localOpenAiBaseUrl });
   }
@@ -76,6 +78,10 @@ export function resolveResourceKey({ provider = 'ollama', config = {}, settings 
   if (p === 'vool_cloud') {
     const base = normalizeResourceUrl(resolveEffectiveVoolCloudBaseUrl({ config, settings, pinnedBaseUrl }));
     return `cloud:vool_cloud:${base}`;
+  }
+  if (isDirectCloudProvider(p)) {
+    const base = normalizeResourceUrl(resolveDirectProviderBaseUrl(p, { overrides: config, pinnedBaseUrl }));
+    return `cloud:${p}:${base}`;
   }
   const base = normalizeResourceUrl(resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl }));
   return `cloud:${p}:${base}`;

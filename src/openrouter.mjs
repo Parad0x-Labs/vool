@@ -45,6 +45,8 @@ export function getCloudHttpsDispatcher(url) {
 export const DEFAULT_OPENROUTER_REFERER = 'https://vool.dev';
 export const DEFAULT_OPENROUTER_TITLE = 'VOOL';
 export const DEFAULT_OPENROUTER_CATEGORIES = 'personal-agent,programming-app';
+const DIRECT_KEY_MAP = Object.freeze({ gemini: 'gemini_api_key', anthropic: 'anthropic_api_key', openai: 'openai_api_key', groq: 'groq_api_key', deepseek: 'deepseek_api_key', xai: 'xai_api_key' });
+const DIRECT_LABEL_MAP = Object.freeze({ gemini: 'Google Gemini', anthropic: 'Anthropic', openai: 'OpenAI', groq: 'Groq', deepseek: 'DeepSeek', xai: 'xAI Grok' });
 const MODELS_CACHE_TTL_MS = 15 * 60_000;
 export class OpenRouterClient {
   constructor({
@@ -138,7 +140,7 @@ export class OpenRouterClient {
   }
   getApiKey() {
     if (this.providerId === 'local_openai') return null;
-    const keyName = this.providerId === 'vool_cloud' ? 'vool_cloud_token' : 'openrouter_api_key';
+    const keyName = this.providerId === 'vool_cloud' ? 'vool_cloud_token' : DIRECT_KEY_MAP[this.providerId] || 'openrouter_api_key';
     return this.secretStore ? this.secretStore.getSecret(keyName) : null;
   }
   isConfigured() {
@@ -151,6 +153,13 @@ export class OpenRouterClient {
     return Boolean(this.getApiKey());
   }
   #headers(apiKey) {
+    if (DIRECT_KEY_MAP[this.providerId]) {
+      return {
+        'Content-Type': 'application/json',
+        'User-Agent': `VOOL/${VOOL_SEMVER}`,
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      };
+    }
     if (this.providerId === 'local_openai') {
       return {
         'Content-Type': 'application/json',
@@ -322,7 +331,7 @@ export class OpenRouterClient {
         out.push({
           role: 'tool',
           tool_call_id: m.tool_call_id || m.id || 'call_1',
-          name: m.name || undefined,
+          ...(DIRECT_KEY_MAP[this.providerId] || !m.name ? {} : { name: m.name }),
           content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? {}),
         });
       } else {
@@ -376,6 +385,8 @@ export class OpenRouterClient {
   }) {
     const isLocalOpenAi = this.providerId === 'local_openai';
     const isVoolCloud = this.providerId === 'vool_cloud';
+    const isDirectOpenAi = Boolean(DIRECT_KEY_MAP[this.providerId]);
+    const provDisplayLabel = DIRECT_LABEL_MAP[this.providerId] || (isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter');
     const defaultStreamBase = isLocalOpenAi ? 'http://127.0.0.1:1234/v1' : isVoolCloud ? 'https://cloud.vool.dev/v1' : 'https://openrouter.ai/api/v1';
     const pinnedBaseUrl = String(baseUrl || this.baseUrl || defaultStreamBase).trim().replace(/\/+$/, '');
     const isVoolCloudEndpoint = isVoolCloud || /^https?:\/\/cloud\.vool\.dev(?:\/|$)/i.test(pinnedBaseUrl);
@@ -388,7 +399,7 @@ export class OpenRouterClient {
       const err = new Error(
         isVoolCloud
           ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch to Local Ollama.'
-          : 'OpenRouter API key is not configured. Add it in Settings or switch to Local Ollama.',
+          : `${provDisplayLabel} API key is not configured. Add it in Settings or switch to Local Ollama.`,
       );
       err.statusCode = 400;
       err.errorCode = 'provider_not_configured';
@@ -404,8 +415,8 @@ export class OpenRouterClient {
     };
     let currentMessages = messages;
     let currentTools = tools;
-    let currentCacheMode = isLocalOpenAi ? 'off' : cacheMode;
-    let currentSystemPrefixSplit = isLocalOpenAi ? null : systemPrefixSplit;
+    let currentCacheMode = isLocalOpenAi || isDirectOpenAi ? 'off' : cacheMode;
+    let currentSystemPrefixSplit = isLocalOpenAi || isDirectOpenAi ? null : systemPrefixSplit;
     let includeStreamOptions = true;
     let activeStrategy = resolveOpenRouterCacheStrategy({
       model,
@@ -413,12 +424,13 @@ export class OpenRouterClient {
       baseUrl: pinnedBaseUrl,
       modelInfo: effectiveModelInfo,
     });
-    let reasoningOverrideMode = think === false ? 'none' : null;
+    let reasoningOverrideMode = !isDirectOpenAi && think === false ? 'none' : null;
     let maxTokensOverride = null;
     let creditClampUsed = false;
     const buildRequestBody = (msgs, tlist, strategy, sysSplit, cMode = currentCacheMode) => {
       const attachSession =
         !isLocalOpenAi &&
+        !isDirectOpenAi &&
         String(cMode || 'auto').toLowerCase() !== 'off' &&
         chatId &&
         isVerifiedExplicitCacheEndpoint({ baseUrl: pinnedBaseUrl, modelInfo: effectiveModelInfo });
@@ -436,10 +448,12 @@ export class OpenRouterClient {
         ...(includeStreamOptions ? { stream_options: { include_usage: true } } : {}),
         ...(sessionId ? { session_id: sessionId } : {}),
       };
-      const omitDefaultTempForVoolMind = isVoolCloud && options.temperature === 0.7;
+      const isOpenAiReasoning = this.providerId === 'openai' && /^o[134](?:[-_]|$)/i.test(String(model || ''));
+      const omitDefaultTempForVoolMind = (isVoolCloud && options.temperature === 0.7) || isOpenAiReasoning;
       if (typeof options.temperature === 'number' && !omitDefaultTempForVoolMind) b.temperature = options.temperature;
-      if (typeof maxTokensOverride === 'number' && maxTokensOverride > 0) b.max_tokens = maxTokensOverride;
-      else if (typeof options.num_predict === 'number' && options.num_predict > 0) b.max_tokens = options.num_predict;
+      const tokField = isOpenAiReasoning ? 'max_completion_tokens' : 'max_tokens';
+      if (typeof maxTokensOverride === 'number' && maxTokensOverride > 0) b[tokField] = maxTokensOverride;
+      else if (typeof options.num_predict === 'number' && options.num_predict > 0) b[tokField] = options.num_predict;
       if (reasoningOverrideMode === 'none') {
         b.reasoning = { effort: 'none', exclude: true };
       } else if (reasoningOverrideMode === 'minimal') {
@@ -471,7 +485,7 @@ export class OpenRouterClient {
         }
       } catch {
       }
-      const labelPrefix = isLocalOpenAi ? 'Local OpenAI' : isVoolCloud ? 'VOOL Spark' : 'OpenRouter';
+      const labelPrefix = provDisplayLabel;
       const text = (friendly || raw || 'Request failed').slice(0, 320);
       const formatted = `${labelPrefix} HTTP ${status}: ${text}`;
       return this.secretStore ? this.secretStore.redactText(formatted) : formatted;
@@ -672,7 +686,7 @@ export class OpenRouterClient {
         const errBody = await res.text().catch(() => '');
         const clsErr = classifyUpstreamHttpError(res.status, errBody);
         if (
-          isLocalOpenAi &&
+          (isLocalOpenAi || isDirectOpenAi) &&
           res.status === 400 &&
           includeStreamOptions &&
           /stream_options|include_usage/i.test(errBody)
@@ -795,6 +809,7 @@ export class OpenRouterClient {
         const reportedCached =
           numOrNull(u.prompt_tokens_details?.cached_tokens) ??
           numOrNull(u.cache_read_input_tokens) ??
+          numOrNull(u.prompt_cache_hit_tokens) ??
           numOrNull(u.cached_tokens);
         if (reportedCached !== null) cachedPromptTokens = reportedCached;
         const reportedWrite =

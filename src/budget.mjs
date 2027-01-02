@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { isCloudProvider } from './config.mjs';
 import { computeHardwareEnvelope, getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
 import { estimateKvAndScratchBytes, resolveZeroSpillLocalNumCtx } from './local/kv_slot_budget.mjs';
 import { computeLocalKvPrefillTelemetry } from './local/local_kv_telemetry.mjs';
@@ -115,14 +116,7 @@ export function resolveEffectiveContext({
   }
   if (verified && nativeCtx !== null) {
     const pLow = String(provider || modelInfo?.provider || '').toLowerCase();
-    const isCloudProv =
-      pLow === 'openrouter' ||
-      pLow === 'vool_cloud' ||
-      pLow === 'cloud' ||
-      pLow === 'anthropic' ||
-      pLow === 'openai' ||
-      pLow === 'google' ||
-      pLow === 'gemini';
+    const isCloudProv = Boolean(pLow && isCloudProvider(pLow));
     if (isCloudProv) {
       const mId = String(modelName || modelInfo?.name || '').trim().toLowerCase();
       const explicitToolCtx =
@@ -233,7 +227,7 @@ export function resolveEffectiveContext({
     };
   }
   const pFallback = String(provider || modelInfo?.provider || '').toLowerCase();
-  const isCloudFallback = pFallback === 'openrouter' || pFallback === 'vool_cloud';
+  const isCloudFallback = Boolean(pFallback && isCloudProvider(pFallback));
   return {
     effective_context: Math.floor(isCloudFallback ? Math.max(unknownFallbackCap, 32768) : unknownFallbackCap),
     native_context_length: null,
@@ -251,7 +245,7 @@ export function resolveEffectiveContext({
  */
 const FAST_THINK_CUE_RE = /(\b(?:step[- ]by[- ]step|prove|derive|debug|analyze|algorithm|theorem|equation|refactor|implement|architect)\b|```|[=<>]{2}|\b\d+\s*[%*/+-]\s*\d+)/i;
 export function resolveThinkParam({ thinkMode, toolsEnabled, userText, modelInfo, provider, callIndex = 1, hadToolError = false } = {}) {
-  const isCloud = provider === 'openrouter' || provider === 'vool_cloud';
+  const isCloud = Boolean(provider && isCloudProvider(provider));
   if (!(modelInfo?.supports_thinking || isCloud)) return undefined;
   if (thinkMode === 'off') return false;
   if (thinkMode === 'fast') {
@@ -296,9 +290,9 @@ export function resolveOutputBudget({
       (Array.isArray(modelInfo?.capabilities) && modelInfo.capabilities.includes('thinking')),
   );
   const pOut = String(provider || modelInfo?.provider || '').toLowerCase();
-  const isCloudProvider = pOut === 'openrouter' || pOut === 'vool_cloud';
+  const isCloudOut = Boolean(pOut && isCloudProvider(pOut));
 
-  if (isCloudProvider) {
+  if (isCloudOut) {
     if (thinkMode !== 'off' && effectiveThink !== false && (isThinkingModel || !modelInfo)) {
       const target = Math.min(16384, Math.floor(ctx * 0.35));
       return {
@@ -815,7 +809,7 @@ export function aggregateTurnUsageAndRetries(providerCalls = []) {
       ),
   );
   const expectedReported = billedCalls.length > 0 ? billedCalls.length : totalCalls;
-  const isCloudCall = (c) => c?.provider === 'openrouter' || c?.provider === 'vool_cloud';
+  const isCloudCall = (c) => Boolean(c?.provider && isCloudProvider(c.provider));
   const cloudCalls = billedCalls.filter(isCloudCall);
   const isMixedHybridCalls = cloudCalls.length > 0 && cloudCalls.length < billedCalls.length;
   const expectedCloud = isMixedHybridCalls ? cloudCalls.length : expectedReported;

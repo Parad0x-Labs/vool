@@ -44,6 +44,7 @@ export class ChatRuntime {
     openRouter = null,
     voolCloud = null,
     localOpenAi = null,
+    directProviders = null,
     secretStore = null,
     config,
     toolExecutor = null,
@@ -57,6 +58,7 @@ export class ChatRuntime {
     this.openRouter = openRouter;
     this.voolCloud = voolCloud;
     this.localOpenAi = localOpenAi;
+    this.directProviders = directProviders;
     this.secretStore = secretStore;
     this.config = config;
     this.toolExecutor = toolExecutor;
@@ -179,6 +181,7 @@ export class ChatRuntime {
       if (!this.voolCloud) throw Object.assign(new Error('VOOL Spark provider is not initialized on this server.'), { statusCode: 400 });
       return this.voolCloud;
     }
+    if (this.directProviders?.has(p)) return this.directProviders.get(p);
     if (p === 'openrouter') {
       if (!this.openRouter) {
         const err = new Error('OpenRouter provider is not initialized on this server.');
@@ -204,6 +207,15 @@ export class ChatRuntime {
       const configured = this.voolCloud.isConfigured();
       const models = await this.voolCloud.listModels({ refresh, allowStale });
       return { ok: true, configured, models, error: null };
+    }
+    if (this.directProviders?.has(p)) {
+      const dc = this.directProviders.get(p);
+      try {
+        return { ok: true, configured: dc.isConfigured(), models: await dc.listModels({ refresh, allowStale }), error: null };
+      } catch (err) {
+        const msg = err?.message || `${dc.label} error`;
+        return { ok: false, configured: dc.isConfigured(), models: dc.getCuratedModels(), error: this.secretStore ? this.secretStore.redactText(msg) : msg };
+      }
     }
     if (p === 'openrouter') {
       if (!this.openRouter || !this.openRouter.isConfigured()) {
@@ -283,6 +295,7 @@ export class ChatRuntime {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
     if (p === 'vool_cloud') return this.voolCloud?.getCachedModel?.(modelName) || null;
+    if (this.directProviders?.has(p)) return this.directProviders.get(p)?.getCachedModel?.(modelName) || null;
     if (p === 'openrouter') return this.openRouter?.getCachedModel?.(modelName) || null;
     if (p === 'local_openai') return this.localOpenAi?.getCachedModel?.(modelName) || null;
     if (Array.isArray(this.modelsCache)) {
@@ -294,11 +307,11 @@ export class ChatRuntime {
   async findModelInfo(modelName, provider = 'ollama', { allowStale = false } = {}) {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
-    if (p === 'vool_cloud') {
-      const cached = this.getCachedModelInfoSync(modelName, 'vool_cloud');
+    if (p === 'vool_cloud' || this.directProviders?.has(p)) {
+      const cached = this.getCachedModelInfoSync(modelName, p);
       if (cached) return cached;
-      const res = await this.getModels({ provider: 'vool_cloud', allowStale });
-      return res.models.find((m) => m.name === modelName) || this.getCachedModelInfoSync(modelName, 'vool_cloud') || null;
+      const res = await this.getModels({ provider: p, allowStale });
+      return res.models.find((m) => m.name === modelName) || this.getCachedModelInfoSync(modelName, p) || null;
     }
     if (p === 'openrouter') {
       const cached = this.getCachedModelInfoSync(modelName, 'openrouter');
@@ -502,9 +515,11 @@ export class ChatRuntime {
       chat.selected_model ||
       (pinnedProvider === 'vool_cloud'
         ? 'vool/mind'
-        : !isCloudProvider(pinnedProvider) && (!liveSettings.default_provider || liveSettings.default_provider === pinnedProvider)
-          ? liveSettings.default_model
-          : null);
+        : this.directProviders?.has(pinnedProvider)
+          ? (liveSettings.default_provider === pinnedProvider && liveSettings.default_model) || this.directProviders.get(pinnedProvider).defaultModel
+          : !isCloudProvider(pinnedProvider) && (!liveSettings.default_provider || liveSettings.default_provider === pinnedProvider)
+            ? liveSettings.default_model
+            : null);
     if (chat.routing_mode === 'vool_hybrid') {
       const localProv = isCloudProvider(pinnedProvider) ? 'ollama' : pinnedProvider;
       const gear = this.#getHardwareGear();
@@ -532,10 +547,10 @@ export class ChatRuntime {
       ), { statusCode: 400 });
     }
     const providerClient = this.getProviderClient(pinnedProvider);
-    if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+    if (isCloudProvider(pinnedProvider) && !providerClient.isConfigured()) {
       throw Object.assign(new Error(
         pinnedProvider === 'vool_cloud' ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch this chat to Local Ollama.'
-          : 'OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.',
+          : `${providerClient.label || 'OpenRouter'} API key is not configured. Configure it in Settings or switch this chat to Local Ollama.`,
       ), { statusCode: 400 });
     }
     const ownerBefore = this.getActiveLifecycleOwner(chatId);
@@ -1249,22 +1264,15 @@ export class ChatRuntime {
         baseUrl: pinnedCloudBaseUrl,
         cacheMode: isCloudProvider(pinnedProvider) ? settings.provider_prompt_caching || 'auto' : 'off',
         systemPrefixSplit: null,
-        beforeAttempt:
-          pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud'
-            ? ({ attempt }) => {
-                if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
-                  const err = new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : 'OpenRouter API key was removed before retry.');
-                  err.statusCode = 400;
-                  err.errorCode = 'provider_not_configured';
-                  throw err;
-                }
-                const liveNow = this.db.getSettings();
-                return {
-                  cacheMode: liveNow.provider_prompt_caching || 'auto',
-                  systemPrefixSplit: null,
-                };
+        beforeAttempt: isCloudProvider(pinnedProvider)
+          ? ({ attempt }) => {
+              if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
+                throw Object.assign(new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : `${providerClient.label || 'OpenRouter'} API key was removed before retry.`), { statusCode: 400, errorCode: 'provider_not_configured' });
               }
-            : null,
+              const liveNow = this.db.getSettings();
+              return { cacheMode: liveNow.provider_prompt_caching || 'auto', systemPrefixSplit: null };
+            }
+          : null,
         options: {
           num_ctx: ctxInfo.effective_context,
           temperature: settings.temperature,
@@ -1422,6 +1430,7 @@ export class ChatRuntime {
       pinnedSubmission?.selected_model ||
       chatAtSubmit.selected_model ||
       (pinnedProvider === 'vool_cloud' ? 'vool/mind'
+        : this.directProviders?.has(pinnedProvider) ? ((initialSettings.default_provider === pinnedProvider && initialSettings.default_model) || this.directProviders.get(pinnedProvider).defaultModel)
         : !isCloudProvider(pinnedProvider) && (!initialSettings.default_provider || initialSettings.default_provider === pinnedProvider)
           ? initialSettings.default_model : null);
     if (chatAtSubmit.routing_mode === 'vool_hybrid' && !pinnedSubmission?.provider) {
@@ -1453,11 +1462,11 @@ export class ChatRuntime {
       ), { statusCode: 400 });
     }
     let providerClient = this.getProviderClient(pinnedProvider);
-    if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+    if (isCloudProvider(pinnedProvider) && !providerClient.isConfigured()) {
       const notCfgMsg =
         pinnedProvider === 'vool_cloud'
           ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch this chat to Local Ollama.'
-          : 'OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.';
+          : `${providerClient.label || 'OpenRouter'} API key is not configured. Configure it in Settings or switch this chat to Local Ollama.`;
       if (queueItemId) {
         const failedTurn = this.db.createTurn({
           chatId,
@@ -1626,10 +1635,10 @@ export class ChatRuntime {
           }
         }
       }
-      if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+      if (isCloudProvider(pinnedProvider) && !providerClient.isConfigured()) {
         throw Object.assign(new Error(
           pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before dispatch. Configure it or switch to Local Ollama.'
-            : 'OpenRouter API key was removed before dispatch. Configure it in Settings or switch to Local Ollama.',
+            : `${providerClient.label || 'OpenRouter'} API key was removed before dispatch. Configure it in Settings or switch to Local Ollama.`,
         ), { statusCode: 400 });
       }
       const isSterileConsult = Boolean(hybridDecision?.sterileConsult);
@@ -2087,19 +2096,15 @@ export class ChatRuntime {
           baseUrl: pinnedCloudBaseUrl,
           cacheMode: isCloudProvider(pinnedProvider) ? settings.provider_prompt_caching || 'auto' : 'off',
           systemPrefixSplit: null,
-          beforeAttempt:
-            pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud'
-              ? ({ attempt }) => {
-                  if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
-                    const err = new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : 'OpenRouter API key was removed before retry.');
-                    err.statusCode = 400;
-                    err.errorCode = 'provider_not_configured';
-                    throw err;
-                  }
-                  const liveNow = this.db.getSettings();
-                  return { cacheMode: liveNow.provider_prompt_caching || 'auto', systemPrefixSplit: null };
+          beforeAttempt: isCloudProvider(pinnedProvider)
+            ? ({ attempt }) => {
+                if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
+                  throw Object.assign(new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : `${providerClient.label || 'OpenRouter'} API key was removed before retry.`), { statusCode: 400, errorCode: 'provider_not_configured' });
                 }
-              : null,
+                const liveNow = this.db.getSettings();
+                return { cacheMode: liveNow.provider_prompt_caching || 'auto', systemPrefixSplit: null };
+              }
+            : null,
           options: { num_ctx: ctxInfo.effective_context, temperature: settings.temperature, num_predict: outputReserve },
           keepAlive:
             settings.keep_alive !== null && settings.keep_alive !== undefined && settings.keep_alive !== ''
