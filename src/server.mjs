@@ -90,6 +90,7 @@ import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
 import { handleAnchorVerifyRoutes } from './routes/anchor_verify_routes.mjs';
 import { handleBugReportRoutes } from './routes/bug_report_routes.mjs';
+import { handleExtensionsCatalogRoutes } from './routes/extensions_catalog_routes.mjs';
 import { handleMigrateRoutes } from './routes/migrate_routes.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
 import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
@@ -2379,6 +2380,15 @@ export function createGoblinServer(overrides = {}) {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         return fs.existsSync(dir) ? fs.realpathSync.native(dir) : dir;
       };
+      if (
+        pathname.startsWith('/api/extensions/catalog') &&
+        ((await handleExtensionsCatalogRoutes({
+          method, pathname, req, res, extensionManager, secretStore, authority, runtime,
+          getManagedSkillsDir, finalizeRevokedExtensionPlans, readJsonBody, sendJson,
+        })) !== false || res.writableEnded)
+      ) {
+        return;
+      }
       if (pathname === '/api/extensions/skills-folder' && method === 'GET') {
         const skillsDir = getManagedSkillsDir();
         const registered = extensionManager.listExtensions();
