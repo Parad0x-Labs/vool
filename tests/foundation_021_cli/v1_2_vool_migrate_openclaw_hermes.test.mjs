@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PassThrough } from 'node:stream';
 
 import { runVoolCli } from '../../bin/vool.mjs';
+import { buildSanitizedTurnReceipt } from '../../src/cli/cli_ansi_ui.mjs';
 import { createGoblinServer } from '../../src/server.mjs';
 import { SecretStore } from '../../src/secrets.mjs';
 import { mountVoolMigrateUi } from '../../public/vool_migrate_ui.js';
@@ -420,8 +422,11 @@ test('v1.2 Pillar C (2): POST /api/migrate/apply imports KYU memories (exclude_a
       assert.equal(secretStore.getSecret(`ext:${exaMcp.id}:EXA_API_KEY`), RAW_SECRETS.EXA);
       const openaiMcp = mcps.find((m) => m.display_name.startsWith('openai-assist'));
       assert.equal(secretStore.getSecret(`ext:${openaiMcp.id}:OPENAI_API_KEY`), RAW_SECRETS.OPENAI);
+      assert.equal(secretStore.getSecret('openai_api_key'), RAW_SECRETS.OPENAI, 'MCP OPENAI_API_KEY also unlocks core openai_api_key');
+      assert.equal(secretStore.getSecret('groq_api_key'), RAW_SECRETS.GROQ, 'MCP GROQ_API_KEY also unlocks core groq_api_key');
       const ghMcp = mcps.find((m) => m.display_name.startsWith('github'));
       assert.equal(secretStore.getSecret(`ext:${ghMcp.id}:GITHUB_TOKEN`), RAW_SECRETS.GITHUB);
+      assert.equal(secretStore.getSecret('ext:github-api:GITHUB_TOKEN'), RAW_SECRETS.GITHUB, 'GITHUB_TOKEN unlocks Verified Vault github-workflow-assistant');
 
       // 2nd Apply Run -> MUST be 100% idempotent (0 duplicate DB rows, 0 duplicate rules, 0 extra writes)
       const r2 = await fetch(`${started.url}/api/migrate/apply`, {
@@ -668,5 +673,125 @@ test('v1.2 Pillar C (4): Strict-CSP Frontend `mountVoolMigrateUi` issues 0 cold-
     assert.match(copiedReceipt, /Enabled 21-family rolling KV cache$/);
   } finally {
     globalThis.document = prevDoc;
+  }
+});
+
+test('v1.2 Cross-Pillar (5): Migrating .env direct BYOK keys vaults all 6 core chat keys, unlocks Turn-1 Direct Gemini chat + Verified Vault GitHub badge, and shields local_only rules from VOOL Anchor', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-mig-crosspillar-'));
+  const PRIVATE_RULE_MARKER = 'PRIVATE_LOCAL_ONLY_SOUL_RULE_994411_NEVER_EGRESS';
+  let geminiChatCalls = 0;
+  let anchorBodies = [];
+
+  const mockGemini = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    if (req.url?.endsWith('/chat/completions')) {
+      const parsed = JSON.parse(raw || '{}');
+      if (parsed.stream === false) {
+        anchorBodies.push(raw);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ verdict: 'verified', summary: 'Clean turn.', issues: [] }) } }] }));
+        return;
+      }
+      geminiChatCalls += 1;
+      assert.equal(raw.includes(PRIVATE_RULE_MARKER), false, 'Migrated local_only rule must not leak to Direct Gemini chat wire');
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write(`data: ${JSON.stringify({ id: 'cmpl_1', model: 'gemini-2.5-flash', choices: [{ index: 0, delta: { content: 'Turn 1 unlocked via migrated Gemini key!' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'cmpl_1', model: 'gemini-2.5-flash', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 42, completion_tokens: 9 } })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ data: [{ id: 'models/gemini-2.5-flash' }] }));
+  });
+  await new Promise((r) => mockGemini.listen(0, '127.0.0.1', r));
+  const gemPort = mockGemini.address().port;
+
+  const ocDir = path.join(tmp, 'fake-oc');
+  fs.mkdirSync(ocDir, { recursive: true });
+  fs.writeFileSync(path.join(ocDir, 'SOUL.md'), `- ${PRIVATE_RULE_MARKER}\n`, 'utf8');
+  fs.writeFileSync(
+    path.join(ocDir, '.env'),
+    [
+      'GOOGLE_API_KEY="AIzaSyMigratedGoogleGeminiDirectKey123456"',
+      'ANTHROPIC_API_KEY="sk-ant-api03-MigratedAnthropicDirectKey1234"',
+      'OPENAI_API_KEY="sk-proj-MigratedOpenAiDirectKey1234567890ab"',
+      'GROQ_API_KEY="gsk_MigratedGroqDirectKey1234567890abcdef"',
+      'DEEPSEEK_API_KEY="sk-MigratedDeepseekDirectKey1234567890abc"',
+      'XAI_API_KEY="xai-MigratedXaiGrokDirectKey1234567890abc"',
+      'GH_TOKEN="ghp_MigratedGithubTokenForVault1234567890"',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const secretStore = new SecretStore({ mode: 'memory' });
+  const app = createGoblinServer({
+    port: 0,
+    requireSessionAuth: true,
+    profileDir: path.join(tmp, 'profile'),
+    workspaceBase: path.join(tmp, 'ws'),
+    secretStore,
+    geminiBaseUrl: `http://127.0.0.1:${gemPort}/v1`,
+  });
+  const started = await app.start();
+  const headers = { 'Content-Type': 'application/json', 'X-Goblin-Session': started.sessionToken };
+
+  try {
+    const applyRes = await fetch(`${started.url}/api/migrate/apply`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sources: ['openclaw'], from_dir: ocDir }),
+    }).then((r) => r.json());
+    assert.equal(applyRes.ok, true);
+
+    // All 6 first-class core BYOK keys + legacy ext:*-api:* aliases + GitHub Vault key populated
+    for (const coreKey of ['gemini_api_key', 'anthropic_api_key', 'openai_api_key', 'groq_api_key', 'deepseek_api_key', 'xai_api_key']) {
+      assert.equal(secretStore.hasSecret(coreKey), true, `Expected ${coreKey} vaulted as first-class core key`);
+      assert.equal(applyRes.secrets_status[coreKey], true);
+    }
+    assert.equal(secretStore.hasSecret('ext:gemini-api:GEMINI_API_KEY'), true);
+    assert.equal(secretStore.hasSecret('ext:github-api:GITHUB_TOKEN'), true);
+
+    // Pillar D Verified VOOL Vault reflects github-workflow-assistant secret_configured: true immediately
+    const catRes = await fetch(`${started.url}/api/extensions/catalog`, { headers }).then((r) => r.json());
+    const ghVaultItem = catRes.catalog.find((it) => it.id === 'github-workflow-assistant');
+    assert.equal(ghVaultItem?.secret_configured, true);
+
+    // Virgin profile auto-promoted to gemini -> Turn 1 chat works out of the box with 0 setup friction!
+    assert.equal(applyRes.settings.default_provider, 'gemini');
+    assert.equal(applyRes.settings.default_model, 'gemini-2.5-flash');
+    const chatRes = await fetch(`${started.url}/api/chats`, { method: 'POST', headers, body: JSON.stringify({}) }).then((r) => r.json());
+    assert.equal(chatRes.chat.provider, 'gemini');
+    await fetch(`${started.url}/api/chats/${chatRes.chat.id}/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: 'Hello on Turn 1 after vool migrate!' }),
+    }).then((r) => r.text());
+    const chatDetail = await fetch(`${started.url}/api/chats/${chatRes.chat.id}`, { headers }).then((r) => r.json());
+    const turn1 = chatDetail.turns[0];
+    assert.equal(turn1.status, 'completed');
+    assert.equal(geminiChatCalls, 1);
+    assert.match(turn1.assistant_text, /Turn 1 unlocked via migrated Gemini key!/);
+
+    // CLI turn receipt labels direct BYOK provider accurately (never "$0.00 (local)")
+    const cliReceipt = buildSanitizedTurnReceipt(turn1, { chat: chatRes.chat });
+    assert.equal(cliReceipt.cost_display, 'BYOK Google Gemini');
+    assert.equal(cliReceipt.local_free, false);
+
+    // VOOL Anchor Second Opinion on Turn 1 uses Direct Gemini critic and NEVER leaks local_only migrated rules
+    const anchorRes = await fetch(`${started.url}/api/turns/${turn1.id}/verify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    }).then((r) => r.json());
+    assert.equal(anchorRes.ok, true);
+    assert.equal(anchorRes.anchor_review.mode, 'gemini_direct_critic');
+    assert.equal(anchorBodies.length, 1);
+    assert.equal(anchorBodies[0].includes(PRIVATE_RULE_MARKER), false, 'VOOL Anchor must never leak local_only migrated rules');
+  } finally {
+    await app.stop();
+    await new Promise((r) => mockGemini.close(r));
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

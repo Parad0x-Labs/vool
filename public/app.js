@@ -13602,7 +13602,7 @@ async function launchWebSparkCheckout() {
 function initVoolCloudPassUi() {
   const dlg = $id('cloud-pass-dialog'); if (!dlg) return;
   mountVoolSparkGiftUi({ api, onActivated: activateClaimedVoolCloudPass, setSparkStatusMsg });
-  mountVoolMigrateUi({ api, copyTextSafe, openSettings: () => { state.activeSettingsTab = 'model'; setActiveView('settings'); applySettingsTabUi(); }, onApplied: (r) => { if (r?.secrets_status) { state.secretsStatus = r.secrets_status; updateSecretsStatusUi(); } if (r?.settings) state.settings = r.settings; loadExtensionsPanel().catch(() => {}); } });
+  mountVoolMigrateUi({ api, copyTextSafe, openSettings: () => { state.activeSettingsTab = 'model'; setActiveView('settings'); applySettingsTabUi(); }, onApplied: (r) => { if (r?.settings) state.settings = r.settings; if (r?.secrets_status) { state.secretsStatus = r.secrets_status; state.openRouterConfigured = Boolean(r.secrets_status.openrouter_api_key); state.voolCloudConfigured = Boolean(r.secrets_status.vool_cloud_token); updateSecretsStatusUi(); syncProviderSelectLabels(); updateProviderStatusPill(); updateComposerState(); } if (r?.vaulted_global_keys?.length) refreshModels(true).catch(() => {}); loadExtensionsPanel().catch(() => {}); } });
   window.addEventListener('focus', () => {
     if (activeProvider() === 'vool_cloud' || state.voolCloudConfigured) refreshVoolCloudFuelStatus().catch(() => {});
   });

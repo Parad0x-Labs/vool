@@ -2,10 +2,12 @@
  * VOOL Anchor — Deterministic Receipt Gate & Detached Opt-In Gemini ZDR "Second Opinion" Critic (<= 300 LOC)
  */
 import crypto from 'node:crypto';
+import { isCloudProvider } from '../config.mjs';
 import { buildEvidenceClaimLedger } from '../lab/evidence_ledger.mjs';
 import { resolveEffectiveCloudBaseUrl, resolveEffectiveVoolCloudBaseUrl } from '../scheduler.mjs';
 import { DIRECT_PROVIDER_IDS, getDirectProviderSpec, isDirectCloudProvider, resolveDirectProviderBaseUrl } from '../cloud/direct_provider_registry.mjs';
 import { normalizeAnthropicRootUrl } from '../cloud/anthropic_direct_client.mjs';
+import { resolveEffectiveCloudMemoryPolicy } from '../cloud/hybrid_mind_router.mjs';
 import { createBugReportScrubber } from './bug_report_routes.mjs';
 
 const MEMORY_TOOLS = new Set(['memory_remember', 'memory_recall', 'memory_forget', 'continuity_manage']);
@@ -16,13 +18,20 @@ function buildChatCompletionsEndpoint(rawBase) {
   return /\/(?:v1|openai)$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
 }
 
+function isLocalMemoryAllowedOnCloud(settings = {}) {
+  return settings?.memory_policy !== 'off' && resolveEffectiveCloudMemoryPolicy(settings) === 'ordinary_only';
+}
+
 function isTurnKyuTainted(turn, toolCalls = [], settings = {}) {
-  if (String(settings?.cloud_memory_policy || 'exclude_all') === 'allow_ordinary') return false;
+  if (isLocalMemoryAllowedOnCloud(settings)) return false;
   if (turn?.disposition?.kyu_blocked) return true;
   if (Array.isArray(turn?.disposition?.system_memory_snapshot) && turn.disposition.system_memory_snapshot.length > 0) {
     return true;
   }
   if (Number(turn?.disposition?.continuity?.tier1_count || 0) > 0) return true;
+  if (!isCloudProvider(turn?.provider || 'ollama') && Array.isArray(settings?.global_rules) && settings.global_rules.some((r) => r?.enabled !== false && r?.local_only === true)) {
+    return true;
+  }
   return toolCalls.some((tc) => MEMORY_TOOLS.has(String(tc?.tool_name || '')));
 }
 
@@ -181,8 +190,11 @@ export async function handleAnchorVerifyRoutes({
     const nonce = crypto.randomBytes(8).toString('hex');
     const boundaryOpen = `<untrusted_turn_${nonce}>`;
     const boundaryClose = `</untrusted_turn_${nonce}>`;
+    const allowLocalRules = isLocalMemoryAllowedOnCloud(settings);
     const globalRules = Array.isArray(settings?.global_rules)
-      ? settings.global_rules.filter((r) => r?.enabled !== false && typeof r?.text === 'string').map((r) => scrub(r.text))
+      ? settings.global_rules
+          .filter((r) => r?.enabled !== false && typeof r?.text === 'string' && (!r.local_only || allowLocalRules))
+          .map((r) => scrub(r.text))
       : [];
 
     const criticSystem =

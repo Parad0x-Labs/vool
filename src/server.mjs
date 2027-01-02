@@ -396,6 +396,11 @@ export function createGoblinServer(overrides = {}) {
       allowKeylessLoopback: true,
       retryOptions: { maxRetries: 0 },
     });
+  config.directBaseUrls = {
+    ...(overrides.directBaseUrls || {}),
+    ...Object.fromEntries(['gemini', 'groq', 'anthropic', 'openai', 'deepseek', 'xai'].filter((id) => overrides[`${id}BaseUrl`]).map((id) => [id, overrides[`${id}BaseUrl`]])),
+  };
+  if (overrides.env) config.env = overrides.env;
   const directProviders =
     overrides.directProviders ||
     createDirectProviderClients({
@@ -628,6 +633,12 @@ export function createGoblinServer(overrides = {}) {
   const syncIntegrationsAfterSecretSave = async (key, { rawValue = null, isBootSync = false } = {}) => {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return;
+    if (!isBootSync) {
+      if (cleanKey === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
+      if (cleanKey === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
+      const directSpec = getDirectProviderSpecBySecretKey(cleanKey);
+      if (directSpec) directProviders.get(directSpec.id)?.invalidateModelsCache?.();
+    }
     if (cleanKey === 'exa_api_key' || cleanKey === 'brave_search_api_key' || cleanKey === 'tavily_api_key') {
       const targetAdapter = cleanKey === 'exa_api_key' ? 'exa' : cleanKey === 'brave_search_api_key' ? 'brave' : 'tavily';
       if (isBootSync) {

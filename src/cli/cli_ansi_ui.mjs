@@ -341,6 +341,7 @@ export function buildSanitizedTurnReceipt(turn, { chat = null, sparkUnitsSpent =
   const evalBaseMs = Number(m.provider_eval_ms || m.active_work_ms || wallMs || 0);
   const tokPerSec = outputTokens > 0 && evalBaseMs > 0 ? Number(((outputTokens * 1000) / evalBaseMs).toFixed(1)) : 0;
 
+  const DIRECT_RECEIPT_LABELS = { gemini: 'Google Gemini', groq: 'Groq', anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek', xai: 'xAI Grok' };
   let costDisplay = '$0.00 (local)';
   if (usedVoolSpark) {
     costDisplay =
@@ -349,6 +350,8 @@ export function buildSanitizedTurnReceipt(turn, { chat = null, sparkUnitsSpent =
         : 'VOOL Spark';
   } else if (provider === 'openrouter') {
     costDisplay = 'BYOK OpenRouter';
+  } else if (DIRECT_RECEIPT_LABELS[provider]) {
+    costDisplay = `BYOK ${DIRECT_RECEIPT_LABELS[provider]}`;
   }
 
   return {

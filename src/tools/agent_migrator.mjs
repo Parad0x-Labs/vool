@@ -13,7 +13,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { newId, normalizeGlobalRules, nowIso } from '../db.mjs';
 import { isPathInsideDir } from '../extensions.mjs';
+import { DIRECT_PROVIDER_IDS, getDirectProviderSpecBySecretKey } from '../cloud/direct_provider_registry.mjs';
 import { scanAgentSources } from './agent_migrator_scanner.mjs';
+
+const CHAT_SECRET_UNLOCK_ORDER = Object.freeze([
+  ['vool_cloud_token', 'vool_cloud', 'vool/mind'],
+  ...DIRECT_PROVIDER_IDS.map((id) => {
+    const sp = getDirectProviderSpecBySecretKey(`${id}_api_key`);
+    return [`${id}_api_key`, id, sp?.defaultModel || null];
+  }),
+  ['openrouter_api_key', 'openrouter', null],
+]);
 
 const sha256Hex = (input) => crypto.createHash('sha256').update(input).digest('hex');
 const normalizeFactKey = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -234,6 +244,7 @@ export async function applyMigration({
   if (Object.keys(settingsPatch).length > 0) db.updateSettings(settingsPatch);
 
   if (vaultKeys && secretStore) {
+    const newlyVaultedPrimary = new Set();
     for (const sec of rawScan._internal_secrets) {
       const existingPrimary = secretStore.getSecret(sec.primary_key);
       if (existingPrimary === sec.raw_value) {
@@ -241,11 +252,25 @@ export async function applyMigration({
       } else if (!existingPrimary || sec.primary_key.startsWith('ext:')) {
         secretStore.setSecret(sec.primary_key, sec.raw_value);
         keysVaulted += 1;
-        if (!sec.primary_key.startsWith('ext:')) vaultedGlobalKeys.push(sec.primary_key);
+        newlyVaultedPrimary.add(sec.primary_key);
+        if (!sec.primary_key.startsWith('ext:') || sec.primary_key === 'ext:fal-media:FAL_KEY') {
+          vaultedGlobalKeys.push(sec.primary_key);
+        }
       }
       if (sec.global_alias_key && !secretStore.hasSecret(sec.global_alias_key)) {
         secretStore.setSecret(sec.global_alias_key, sec.raw_value);
-        vaultedGlobalKeys.push(sec.global_alias_key);
+        if (!sec.global_alias_key.startsWith('ext:') || sec.global_alias_key === 'ext:fal-media:FAL_KEY') {
+          vaultedGlobalKeys.push(sec.global_alias_key);
+        }
+      }
+    }
+    const postKeySettings = db.getSettings();
+    if (postKeySettings.default_provider === 'ollama' && !postKeySettings.default_model && !postKeySettings.onboarding_completed) {
+      const pick =
+        CHAT_SECRET_UNLOCK_ORDER.find(([sk]) => newlyVaultedPrimary.has(sk) && secretStore.hasSecret(sk)) ||
+        CHAT_SECRET_UNLOCK_ORDER.find(([sk]) => vaultedGlobalKeys.includes(sk) && secretStore.hasSecret(sk));
+      if (pick) {
+        db.updateSettings({ default_provider: pick[1], ...(pick[2] ? { default_model: pick[2] } : {}) });
       }
     }
   }

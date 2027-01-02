@@ -31,6 +31,24 @@ const ALLOWED_ROOT_ENTRIES = new Set([
 const ALLOWED_DIR_PREFIXES = ['bin/', 'src/', 'public/'];
 const FORBIDDEN_DIR_PREFIXES = ['tests/', 'desktop/', 'docs/', 'packaging/', 'scripts/', '.github/', '.git/', 'node_modules/'];
 const PERSONAL_USERS_PATH_RE = /\/Users\/[A-Za-z0-9._-]+/;
+const REQUIRED_V12_PACKED_FILES = [
+  'bin/vool.mjs',
+  'src/cli/cli_web.mjs',
+  'src/cli/cli_migrate.mjs',
+  'src/cloud/direct_provider_registry.mjs',
+  'src/cloud/anthropic_direct_client.mjs',
+  'src/routes/migrate_routes.mjs',
+  'src/routes/extensions_catalog_routes.mjs',
+  'src/routes/anchor_verify_routes.mjs',
+  'src/tools/agent_migrator.mjs',
+  'src/tools/agent_migrator_scanner.mjs',
+  'src/tools/verified_extensions_catalog.mjs',
+  'public/vool_direct_providers.js',
+  'public/vool_migrate_ui.js',
+  'public/vool_migrate.css',
+  'public/vool_verified_catalog.js',
+  'public/vool_verified_catalog.css',
+];
 
 function runCmd(cmd, args, { cwd, env, shell = false } = {}) {
   const res = spawnSync(cmd, args, {
@@ -90,7 +108,12 @@ export function verifyNpmPack({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     }
 
     const filePaths = (meta.files || []).map((f) => String(f.path || '').replace(/\\/g, '/'));
-    if (filePaths.length === 0) throw new Error('npm pack --dry-run returned zero files.');
+    const filePathSet = new Set(filePaths);
+    for (const reqRel of REQUIRED_V12_PACKED_FILES) {
+      if (!filePathSet.has(reqRel)) {
+        throw new Error(`Required v1.2 runtime/UI file "${reqRel}" is missing from npm pack tarball.`);
+      }
+    }
 
     for (const rel of filePaths) {
       for (const bad of FORBIDDEN_DIR_PREFIXES) {
@@ -146,8 +169,22 @@ export function verifyNpmPack({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     }
 
     const helpRes = runCmd(process.execPath, [binEntry, '--help'], { cwd: extractDir, env: cleanEnv });
-    if (helpRes.status !== 0 || !helpRes.stdout.includes(`VOOL CLI v${pkg.version}`) || !helpRes.stdout.includes('vool web')) {
+    if (helpRes.status !== 0 || !helpRes.stdout.includes(`VOOL CLI v${pkg.version}`) || !helpRes.stdout.includes('vool web') || !helpRes.stdout.includes('vool migrate')) {
       throw new Error(`Unpacked 'vool --help' failed: code=${helpRes.status} out=${helpRes.stdout} err=${helpRes.stderr}`);
+    }
+    for (const [sub, needle] of [['web', 'vool web'], ['migrate', 'vool migrate']]) {
+      const subHelp = runCmd(process.execPath, [binEntry, sub, '--help'], { cwd: extractDir, env: cleanEnv });
+      if (subHelp.status !== 0 || !subHelp.stdout.includes(needle)) {
+        throw new Error(`Unpacked 'vool ${sub} --help' failed: code=${subHelp.status} out=${subHelp.stdout} err=${subHelp.stderr}`);
+      }
+    }
+    const esmProbe = runCmd(
+      process.execPath,
+      ['--input-type=module', '-e', "await import('./src/server.mjs'); await import('./src/cli/cli_web.mjs'); await import('./src/cli/cli_migrate.mjs');"],
+      { cwd: pkgRoot, env: cleanEnv },
+    );
+    if (esmProbe.status !== 0) {
+      throw new Error(`Unpacked ESM graph resolution failed: code=${esmProbe.status} err=${esmProbe.stderr || esmProbe.stdout}`);
     }
 
     const linkDir = path.join(tmpRoot, 'global-bin');

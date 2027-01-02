@@ -22,10 +22,11 @@ function closeServer(server) {
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
-async function reqJson(baseUrl, pathname, { method = 'GET', headers = {}, body = undefined } = {}) {
+let _activeSessionToken = '';
+async function reqJson(baseUrl, pathname, { method = 'GET', headers = {}, body = undefined, sessionToken = _activeSessionToken } = {}) {
   const res = await fetch(`${baseUrl}${pathname}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { 'Content-Type': 'application/json', ...(sessionToken ? { 'X-Goblin-Session': sessionToken } : {}), ...headers },
     body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
   });
   const txt = await res.text();
@@ -208,7 +209,8 @@ test('1. Direct OpenAI-compatible providers (gemini, groq, openai, deepseek, xai
     secretStore,
     labFlags: { continuity: true, evidenceLedger: true },
   });
-  const { url } = await app.start();
+  const { url, sessionToken } = await app.start();
+  _activeSessionToken = sessionToken;
 
   t.after(async () => {
     for (const [k, v] of Object.entries(prevEnv)) {
@@ -246,7 +248,7 @@ test('1. Direct OpenAI-compatible providers (gemini, groq, openai, deepseek, xai
   await reqJson(url, `/api/chats/${gemChat.id}/workspace`, { method: 'POST', body: { path: wsDir } });
   await fetch(`${url}/api/chats/${gemChat.id}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Goblin-Session': _activeSessionToken },
     body: JSON.stringify({ text: 'Read hello.txt using fs_read' }),
   }).then((r) => r.text());
 
@@ -272,7 +274,7 @@ test('1. Direct OpenAI-compatible providers (gemini, groq, openai, deepseek, xai
   assert.equal(groqChat.selected_model, 'llama-3.3-70b-versatile');
   await fetch(`${url}/api/chats/${groqChat.id}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Goblin-Session': _activeSessionToken },
     body: JSON.stringify({ text: 'Quick Groq ping' }),
   }).then((r) => r.text());
   const groqTurn = (await reqJson(url, `/api/chats/${groqChat.id}`)).data.turns[0];
@@ -283,7 +285,7 @@ test('1. Direct OpenAI-compatible providers (gemini, groq, openai, deepseek, xai
   await reqJson(url, `/api/chats/${oaiChat.id}/workspace`, { method: 'POST', body: { path: wsDir } });
   await fetch(`${url}/api/chats/${oaiChat.id}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Goblin-Session': _activeSessionToken },
     body: JSON.stringify({ text: 'Read hello.txt' }),
   }).then((r) => r.text());
   const oaiTurn = (await reqJson(url, `/api/chats/${oaiChat.id}`)).data.turns[0];
@@ -391,7 +393,8 @@ test('2. Direct Anthropic native /v1/messages SSE client: x-api-key, anthropic-v
     workspaceBase: path.join(tmp, 'workspace'),
     secretStore,
   });
-  const { url } = await app.start();
+  const { url, sessionToken } = await app.start();
+  _activeSessionToken = sessionToken;
 
   t.after(async () => {
     if (prevAnthEnv === undefined) delete process.env.VOOL_DIRECT_ANTHROPIC_BASE_URL;
@@ -411,7 +414,7 @@ test('2. Direct Anthropic native /v1/messages SSE client: x-api-key, anthropic-v
 
   await fetch(`${url}/api/chats/${chat.id}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Goblin-Session': _activeSessionToken },
     body: JSON.stringify({ text: 'Inspect config.json with fs_read' }),
   }).then((r) => r.text());
 
@@ -514,7 +517,8 @@ test('3. KYU Privacy Invariant: cloud_memory_policy="exclude_all" scrubs private
     secretStore,
     labFlags: { continuity: true },
   });
-  const { url } = await app.start();
+  const { url, sessionToken } = await app.start();
+  _activeSessionToken = sessionToken;
 
   t.after(async () => {
     for (const [k, v] of Object.entries(prevEnv)) {
@@ -536,7 +540,7 @@ test('3. KYU Privacy Invariant: cloud_memory_policy="exclude_all" scrubs private
     const chat = (await reqJson(url, '/api/chats', { method: 'POST', body: { provider: prov, tools_enabled: true } })).data.chat;
     await fetch(`${url}/api/chats/${chat.id}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Goblin-Session': _activeSessionToken },
       body: JSON.stringify({ text: 'What is my favorite drink or vault code?' }),
     }).then((r) => r.text());
     const detail = (await reqJson(url, `/api/chats/${chat.id}`)).data;
@@ -647,9 +651,10 @@ test('5. Cold-boot 0 WAN packets & 0 local Ollama hits when default_provider is 
   });
 
   const started = await app.start();
+  _activeSessionToken = started.sessionToken;
   try {
     await new Promise((r) => setTimeout(r, 60));
-    const st = await origFetch(`${started.url}/api/settings`).then((r) => r.json());
+    const st = await origFetch(`${started.url}/api/settings`, { headers: { 'X-Goblin-Session': started.sessionToken } }).then((r) => r.json());
     assert.equal(st.settings.default_provider, 'gemini');
     assert.equal(st.secrets_status.gemini_api_key, true);
     assert.equal(ollamaHits, 0, 'server.start() + /api/settings must emit 0 local Ollama hits when default_provider is gemini');
@@ -659,7 +664,7 @@ test('5. Cold-boot 0 WAN packets & 0 local Ollama hits when default_provider is 
       '/markdown.js', '/charts.js', '/icons.js', '/vool_mind_pills.js', '/vool_recovery_card.js',
       '/vool_gift_ui.js', '/vool_local_gear.js', '/vool_update_notifier.js', '/vool_qr_and_resizers.js',
       '/vool_bug_report_ui.js', '/vool_anchor_ui.js', '/vool_custom_palette.js', '/vool_transcript_reconciler.js',
-      '/vool_direct_providers.js', '/i18n.js',
+      '/vool_direct_providers.js', '/vool_migrate_ui.js', '/vool_verified_catalog.js', '/i18n.js',
     ];
     const elements = new Map();
     const makeNode = (tag = 'div', id = '') => {

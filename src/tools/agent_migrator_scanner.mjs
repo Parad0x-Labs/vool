@@ -12,7 +12,7 @@ import { containsSensitiveCardOrKey } from '../memory.mjs';
 export const SUPPORTED_MIGRATION_SOURCES = Object.freeze(['openclaw', 'hermes', 'claude', 'codex']);
 const SRC_SHORT = Object.freeze({ openclaw: 'oc', hermes: 'hm', claude: 'cl', codex: 'cx' });
 const SECRET_KEY_NAME_RE = /(?:^(?:OPENROUTER|OPENAI|ANTHROPIC|GEMINI|GOOGLE|GROQ|DEEPSEEK|EXA|BRAVE|BRAVE_SEARCH|TAVILY|MISTRAL|XAI|PERPLEXITY|COHERE|FIREWORKS|TOGETHER|FAL|ELEVENLABS|REPLICATE)_API_KEY$|^(?:FAL_KEY|GITHUB_TOKEN|GH_TOKEN|GITLAB_TOKEN|VOOL_CLOUD_TOKEN|SLACK_BOT_TOKEN|TELEGRAM_BOT_TOKEN|DISCORD_BOT_TOKEN|NOTION_API_KEY|LINEAR_API_KEY)$|(?:_API_KEY|_SECRET_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_PRIVATE_KEY|_SECRET|_PASSWORD)$)/i;
-const LITERAL_SECRET_VALUE_RE = /\b(?:sk-(?:or-v1-|proj-|ant-)?[A-Za-z0-9_-]{16,}|vool_cp_[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{24,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16}|exa_[A-Za-z0-9_-]{16,}|BSA[A-Za-z0-9_-]{16,}|tvly-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{20,})\b/;
+const LITERAL_SECRET_VALUE_RE = /\b(?:sk-(?:or-v1-|proj-|ant-)?[A-Za-z0-9_-]{16,}|vool_cp_[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{24,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16}|exa_[A-Za-z0-9_-]{16,}|BSA[A-Za-z0-9_-]{16,}|tvly-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{16,})\b/;
 const PLACEHOLDER_SECRET_RE = /^(?:your[_-]?.*|replace[_-]?me|changeme|todo|none|null|undefined|false|true|test|dummy|example|<[^>]+>|\$\{?[A-Za-z0-9_]+\}?|x{3,}|\*{3,}|\.{3,})$/i;
 const SECURITY_RED_FLAG_RULES = Object.freeze([
   { code: 'pipe_to_shell', reason: 'Remote script piped directly into shell/interpreter (curl/wget | sh)', re: /\b(?:curl|wget)\b[^\n|]{0,240}\|\s*(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:ba|z|da)?sh\b|\b(?:curl|wget)\b[^\n|]{0,240}\|\s*(?:python3?|node|perl|ruby)\b/i },
@@ -25,14 +25,22 @@ const SECURITY_RED_FLAG_RULES = Object.freeze([
 ]);
 const GLOBAL_ENV_TO_VOOL_KEY = Object.freeze({
   OPENROUTER_API_KEY: 'openrouter_api_key', VOOL_CLOUD_TOKEN: 'vool_cloud_token', VOOL_SPARK_TOKEN: 'vool_cloud_token',
+  GEMINI_API_KEY: 'gemini_api_key', GOOGLE_API_KEY: 'gemini_api_key', ANTHROPIC_API_KEY: 'anthropic_api_key',
+  OPENAI_API_KEY: 'openai_api_key', GROQ_API_KEY: 'groq_api_key', DEEPSEEK_API_KEY: 'deepseek_api_key', XAI_API_KEY: 'xai_api_key',
   EXA_API_KEY: 'exa_api_key', BRAVE_API_KEY: 'brave_search_api_key', BRAVE_SEARCH_API_KEY: 'brave_search_api_key',
-  TAVILY_API_KEY: 'tavily_api_key', FAL_KEY: 'ext:fal-media:FAL_KEY', TELEGRAM_BOT_TOKEN: 'phone_telegram_bot_token',
+  TAVILY_API_KEY: 'tavily_api_key', FAL_KEY: 'ext:fal-media:FAL_KEY', GITHUB_TOKEN: 'ext:github-api:GITHUB_TOKEN',
+  GH_TOKEN: 'ext:github-api:GITHUB_TOKEN', TELEGRAM_BOT_TOKEN: 'phone_telegram_bot_token',
+});
+const DIRECT_SKILL_VAULT_ALIAS = Object.freeze({
+  GEMINI_API_KEY: 'ext:gemini-api:GEMINI_API_KEY', GOOGLE_API_KEY: 'ext:gemini-api:GEMINI_API_KEY',
+  ANTHROPIC_API_KEY: 'ext:anthropic-api:ANTHROPIC_API_KEY', OPENAI_API_KEY: 'ext:openai-api:OPENAI_API_KEY',
+  GROQ_API_KEY: 'ext:groq-api:GROQ_API_KEY', DEEPSEEK_API_KEY: 'ext:deepseek-api:DEEPSEEK_API_KEY', XAI_API_KEY: 'ext:xai-api:XAI_API_KEY',
 });
 
 export function maskSecretPreview(rawValue) {
   const s = String(rawValue || '').trim();
   if (!s || s.length <= 8) return '••••••••';
-  const tail = s.slice(-4), pref = s.match(/^(sk-or-v1-|sk-proj-|sk-ant-|vool_cp_|github_pat_|ghp_|xox[baprs]-|tvly-|exa_|gsk_|AIza|sk-)/);
+  const tail = s.slice(-4), pref = s.match(/^(sk-or-v1-|sk-proj-|sk-ant-|vool_cp_|github_pat_|ghp_|xox[baprs]-|tvly-|exa_|gsk_|xai-|AIza|sk-)/);
   return pref && s.length >= pref[1].length + 8 ? `${pref[1]}••••${tail}` : `${s.slice(0, s.length >= 16 ? 4 : 2)}••••${tail}`;
 }
 
@@ -74,7 +82,7 @@ export function mapEnvKeyToSecretStoreKey(envName, { source = 'agent', mcpId = n
   if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(cleanEnv)) return null;
   if (mcpId) return { primary_key: `ext:${sanitizeMigratedExtId(mcpId, 'mcp')}:${cleanEnv}`, global_alias_key: GLOBAL_ENV_TO_VOOL_KEY[cleanEnv] || null, env_name: cleanEnv };
   const direct = GLOBAL_ENV_TO_VOOL_KEY[cleanEnv];
-  return direct ? { primary_key: direct, global_alias_key: null, env_name: cleanEnv } : { primary_key: `ext:migrated-${sanitizeMigratedExtId(source, 'src')}:${cleanEnv}`, global_alias_key: null, env_name: cleanEnv };
+  return direct ? { primary_key: direct, global_alias_key: DIRECT_SKILL_VAULT_ALIAS[cleanEnv] || null, env_name: cleanEnv } : { primary_key: `ext:migrated-${sanitizeMigratedExtId(source, 'src')}:${cleanEnv}`, global_alias_key: null, env_name: cleanEnv };
 }
 
 export const auditTextSecurityFlags = (text, fileLabel = 'SKILL.md') =>
@@ -340,7 +348,7 @@ export function scanAgentSources({ sources = null, customPaths = {}, fromDir = n
   for (const loc of locations) {
     let canonicalRoot = null;
     if (loc.dir && fs.existsSync(loc.dir)) try { const r = fs.realpathSync.native(loc.dir); if (fs.statSync(r).isDirectory()) canonicalRoot = r; } catch {}
-    const extraExisting = loc.extraFiles.filter((f) => { try { return fs.existsSync(f) && fs.statSync(f).isFile(); } catch { return false; } });
+    const extraExisting = loc.extraFiles.filter((f) => { try { const lst = fs.lstatSync(f); return !lst.isSymbolicLink() && lst.isFile() && lst.size <= 256 * 1024; } catch { return false; } });
     if (!canonicalRoot && extraExisting.length === 0) { sourcesDetail.push({ source: loc.source, detected: false }); continue; }
     sourcesDetail.push({ source: loc.source, detected: true });
     if (canonicalRoot) {

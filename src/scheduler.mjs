@@ -59,7 +59,7 @@ export function resolveEffectiveProviderBaseUrl({
   const p = String(provider || 'ollama').toLowerCase();
   if (p === 'openrouter') return resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl });
   if (p === 'vool_cloud') return resolveEffectiveVoolCloudBaseUrl({ config, settings, pinnedBaseUrl });
-  if (isDirectCloudProvider(p)) return resolveDirectProviderBaseUrl(p, { overrides: config, pinnedBaseUrl });
+  if (isDirectCloudProvider(p)) return resolveDirectProviderBaseUrl(p, { env: config?.env, overrides: config, pinnedBaseUrl });
   if (p === 'local_openai') {
     return resolveEffectiveLocalOpenAiBaseUrl({ config, settings, pinnedBaseUrl: pinnedBaseUrl || localOpenAiBaseUrl });
   }
@@ -80,7 +80,7 @@ export function resolveResourceKey({ provider = 'ollama', config = {}, settings 
     return `cloud:vool_cloud:${base}`;
   }
   if (isDirectCloudProvider(p)) {
-    const base = normalizeResourceUrl(resolveDirectProviderBaseUrl(p, { overrides: config, pinnedBaseUrl }));
+    const base = normalizeResourceUrl(resolveDirectProviderBaseUrl(p, { env: config?.env, overrides: config, pinnedBaseUrl }));
     return `cloud:${p}:${base}`;
   }
   const base = normalizeResourceUrl(resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl }));
