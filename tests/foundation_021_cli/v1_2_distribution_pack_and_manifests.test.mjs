@@ -242,9 +242,10 @@ test('F021-DIST-2: Unpacked npm tarball in isolated os.tmpdir() runs --version, 
     const refreshedUrl = webRefresh.stdout.trim();
     assert.match(refreshedUrl, /^http:\/\/127\.0\.0\.1:\d+\/\?boot=[0-9a-f]{64}$/);
     assert.notEqual(refreshedUrl, printedUrl);
-    const bootRes2 = await fetch(refreshedUrl);
+    const bootRes2 = await fetch(refreshedUrl, { headers: { Connection: 'close' } });
     assert.equal(bootRes2.status, 200);
     assert.match(String(bootRes2.headers.get('set-cookie') || ''), /goblin_session=[0-9a-f]{64}/);
+    await bootRes2.text();
   } finally {
     const stopRes = execSyncSafe(
       process.execPath,

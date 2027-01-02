@@ -770,7 +770,7 @@ export function buildSelfAwarenessSnapshot({ config, selfContext = null }) {
       tools_offered_count: activeSchemas.length,
       tool_names: activeSchemas.map((s) => s?.function?.name).filter(Boolean),
       o1_continuity: continuitySummary,
-      secret_store_commands: buildOsSecretStoreCatalog({ platform: process.platform }),
+      secret_store_commands: buildOsSecretStoreCatalog({ platform: process.platform, includeDirectProviders: false }),
       ...(ctx.extensionsSummary || Array.isArray(ctx.registeredExtensions) ? {
         extensions: {
           ...(ctx.extensionsSummary || {}),

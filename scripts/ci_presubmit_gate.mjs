@@ -23,6 +23,7 @@ function fail(msg) {
 }
 
 function getCurrentWorktreeSignature() {
+  if (!fs.existsSync(path.join(REPO_ROOT, '.git'))) return null;
   const dirty = execFileSync(
     'git',
     ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'status', '--porcelain'],
@@ -33,8 +34,13 @@ function getCurrentWorktreeSignature() {
 }
 
 function getStampPath() {
-  const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-  return path.resolve(REPO_ROOT, gitDir, '.vool_verified_tree');
+  if (!fs.existsSync(path.join(REPO_ROOT, '.git'))) return null;
+  try {
+    const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    return path.resolve(REPO_ROOT, gitDir, '.vool_verified_tree');
+  } catch {
+    return null;
+  }
 }
 
 function runStaticGate() {
@@ -227,10 +233,67 @@ function runPlaywrightUiGate({ force = false } = {}) {
   }
 }
 
+function resolveRemoteWindowsHost() {
+  if (process.argv.includes('--skip-win') || process.platform === 'win32') return null;
+  const fromEnv = String(process.env.VOOL_PRESUBMIT_WIN_SSH || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const commonGitDir = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const hostFile = path.resolve(REPO_ROOT, commonGitDir, '.vool_win_ssh_host');
+    if (fs.existsSync(hostFile)) {
+      const h = fs.readFileSync(hostFile, 'utf8').trim();
+      if (h) return h;
+    }
+  } catch {}
+  return null;
+}
+
+function runRemoteWindowsGate() {
+  const winHost = resolveRemoteWindowsHost();
+  if (!winHost) return;
+  const ping = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3', winHost, 'echo WIN_PRESUBMIT_READY'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  if (ping.status !== 0 || !String(ping.stdout || '').includes('WIN_PRESUBMIT_READY')) {
+    fail(`Remote Windows presubmit host (${winHost}) is unreachable. Wake Windows host or pass --skip-win only when authorized.`);
+  }
+  console.log(`[CI-PRESUBMIT] Cloning HEAD bundle & running full Node 22 test matrix on Windows host (${winHost})...`);
+  const tmpBundle = path.join(os.tmpdir(), `vool-win-presubmit-${process.pid}.bundle`);
+  try {
+    const pack = spawnSync('git', ['bundle', 'create', tmpBundle, 'HEAD'], { cwd: REPO_ROOT, stdio: 'inherit' });
+    if (pack.status !== 0) fail(`Failed to create git bundle for Windows presubmit (exit=${pack.status}).`);
+    const scp = spawnSync('scp', ['-q', tmpBundle, `${winHost}:vool-presubmit-head.bundle`], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    if (scp.status !== 0) fail(`Failed to transfer git bundle via scp to ${winHost} (exit=${scp.status}).`);
+    const psCmd = [
+      '$ErrorActionPreference = "Stop"',
+      '$bundle = Join-Path (Get-Location).Path "vool-presubmit-head.bundle"',
+      '$root = Join-Path $env:TEMP "vool-presubmit-gate"',
+      'if (Test-Path $root) { cmd /c "rmdir /s /q `"$root`"" | Out-Null }',
+      'git clone -q -c core.autocrlf=true $bundle $root',
+      'Remove-Item -Force $bundle -ErrorAction SilentlyContinue',
+      'Set-Location $root',
+      'node scripts/ci_presubmit_gate.mjs --force --skip-cargo --skip-ui --skip-win',
+    ].join('; ');
+    const remote = spawnSync('ssh', [winHost, psCmd], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    if (remote.status !== 0) {
+      fail(`Windows Node 22 test matrix failed on ${winHost} (exit=${remote.status}).`);
+    }
+  } finally {
+    fs.rmSync(tmpBundle, { recursive: true, force: true });
+  }
+}
+
 export function verifyOrRunPresubmitGate({ force = false } = {}) {
   const treeSha = getCurrentWorktreeSignature();
   const stampPath = getStampPath();
-  if (!force && treeSha && fs.existsSync(stampPath)) {
+  if (!force && treeSha && stampPath && fs.existsSync(stampPath)) {
     const stamped = fs.readFileSync(stampPath, 'utf8').trim();
     if (stamped === treeSha) {
       console.log(`✅ [CI-PRESUBMIT] Tree ${treeSha.slice(0, 12)} already verified 100% green.`);
@@ -242,8 +305,9 @@ export function verifyOrRunPresubmitGate({ force = false } = {}) {
   const testCount = runNodeMatrixMirror();
   runCargoGate();
   runPlaywrightUiGate({ force });
+  runRemoteWindowsGate();
   const afterTree = getCurrentWorktreeSignature();
-  if (afterTree) {
+  if (afterTree && stampPath) {
     fs.writeFileSync(stampPath, `${afterTree}\n`, 'utf8');
   }
   console.log(

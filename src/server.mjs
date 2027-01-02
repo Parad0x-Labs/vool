@@ -794,6 +794,17 @@ export function createGoblinServer(overrides = {}) {
         }
       }
 
+      if (method === 'POST' && pathname === '/api/session/boot-nonce') {
+        const hdrTok = String(req.headers['x-goblin-session'] || '').trim();
+        if (!hdrTok || !timingSafeEqualStr(hdrTok, sessionToken)) {
+          return sendJson(res, 401, { ok: false, error: 'X-Goblin-Session header required.', error_code: 'unauthorized' });
+        }
+        if (bootNonceExpiryTimer) { clearTimeout(bootNonceExpiryTimer); bootNonceExpiryTimer = null; }
+        bootNonceExpiresAt = null;
+        bootNonce = crypto.randomBytes(32).toString('hex');
+        return sendJson(res, 200, { ok: true, boot_nonce: bootNonce });
+      }
+
       // ---- Static UI (?boot=<nonce> sets HttpOnly; SameSite=Strict session cookie with 3s startup grace window) ----
       if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
         const extraHeaders = {};

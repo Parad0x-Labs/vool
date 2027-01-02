@@ -45,15 +45,16 @@ function allocateEphemeralLoopbackPort(host = '127.0.0.1') {
   });
 }
 
-function loopbackGetJson({ host = '127.0.0.1', port, pathname, sessionToken = '', timeoutMs = 1500 }) {
+function loopbackReqJson({ host = '127.0.0.1', port, pathname, method = 'GET', sessionToken = '', timeoutMs = 1500 }) {
   return new Promise((resolve) => {
     const headers = {
       Host: `${host}:${port}`,
       Accept: 'application/json',
       Connection: 'close',
+      ...(method === 'POST' ? { 'Content-Length': '0', Origin: `http://${host}:${port}` } : {}),
       ...(sessionToken ? { 'X-Goblin-Session': sessionToken } : {}),
     };
-    const req = http.request({ host, port: Number(port), path: pathname, method: 'GET', headers, agent: false, timeout: timeoutMs }, (res) => {
+    const req = http.request({ host, port: Number(port), path: pathname, method, headers, agent: false, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -110,7 +111,7 @@ async function inspectVerifiedProfileDaemon(config, statePaths, platform) {
   const tok = typeof state.instance?.session_token === 'string' ? state.instance.session_token.trim() : '';
   const instId = typeof state.instance?.launch_instance_id === 'string' ? state.instance.launch_instance_id.trim() : '';
   if (!pid || !port || !tok || !instId || !isPidAlive(pid)) return null;
-  const h = await loopbackGetJson({ host: config.host, port, pathname: '/healthz', sessionToken: tok, timeoutMs: 1200 });
+  const h = await loopbackReqJson({ host: config.host, port, pathname: '/healthz', sessionToken: tok, timeoutMs: 1200 });
   if (!h.ok || h.json?.auth_required === true || h.json?.provenance?.codename !== APP_CODENAME || h.json?.instance?.launch_instance_id !== instId) {
     return null;
   }
@@ -171,7 +172,7 @@ async function spawnDetachedWorkbenchDaemon({ config, useOsAppData, env, platfor
       removeLauncherState(statePaths);
       throw new Error(`VOOL Web Workbench daemon (PID ${spawnedPid}) exited during startup.`);
     }
-    const h = await loopbackGetJson({ host: config.host, port: config.port, pathname: '/healthz', sessionToken, timeoutMs: 900 });
+    const h = await loopbackReqJson({ host: config.host, port: config.port, pathname: '/healthz', sessionToken, timeoutMs: 900 });
     if (h.ok && h.json?.instance?.launch_instance_id === launchInstanceId) {
       child.unref();
       return { pid: spawnedPid, port: config.port, baseUrl, authUrl: `${baseUrl}/?boot=${bootNonce}` };
@@ -247,26 +248,35 @@ export async function runVoolWebCommand({ args = {}, env = process.env, platform
   let mode = 'started';
 
   if (live) {
-    const isDesktopShell = live.health?.host_summary?.desktop_shell === 'tauri-v2';
-    const sched = await loopbackGetJson({ host: baseConfig.host, port: live.port, pathname: '/api/scheduler', sessionToken: live.sessionToken, timeoutMs: 900 });
-    const busy = isDesktopShell || hasActiveRuntimeTurns(sched.json);
-    if (busy && action !== 'restart') {
-      mode = 'attached';
-      result = { pid: live.pid, port: live.port, baseUrl: live.baseUrl, authUrl: live.baseUrl, hasBootToken: false };
-    } else {
-      await terminateVerifiedProcess(live.pid, { platform });
-      removeLauncherState(statePaths);
-      for (let i = 0; i < 15; i += 1) {
-        if (!(await probeLoopbackPort({ host: baseConfig.host, port: live.port, timeoutMs: 120 })).occupied) break;
-        await sleep(60);
+    if (action !== 'restart') {
+      const minted = await loopbackReqJson({ host: baseConfig.host, port: live.port, pathname: '/api/session/boot-nonce', method: 'POST', sessionToken: live.sessionToken, timeoutMs: 1200 });
+      if (minted.ok && typeof minted.json?.boot_nonce === 'string' && minted.json.boot_nonce.length === 64) {
+        mode = 'attached';
+        result = { pid: live.pid, port: live.port, baseUrl: live.baseUrl, authUrl: `${live.baseUrl}/?boot=${minted.json.boot_nonce}`, hasBootToken: true };
       }
-      if (args.port !== null && args.port !== undefined && args.port > 0) targetPort = args.port;
-      else if ((await probeLoopbackPort({ host: baseConfig.host, port: live.port, timeoutMs: 150 })).occupied) {
-        targetPort = await allocateEphemeralLoopbackPort(baseConfig.host);
+    }
+    if (!result) {
+      const isDesktopShell = live.health?.host_summary?.desktop_shell === 'tauri-v2';
+      const sched = await loopbackReqJson({ host: baseConfig.host, port: live.port, pathname: '/api/scheduler', sessionToken: live.sessionToken, timeoutMs: 900 });
+      const busy = isDesktopShell || hasActiveRuntimeTurns(sched.json);
+      if (busy && action !== 'restart') {
+        mode = 'attached';
+        result = { pid: live.pid, port: live.port, baseUrl: live.baseUrl, authUrl: live.baseUrl, hasBootToken: false };
       } else {
-        targetPort = live.port;
+        await terminateVerifiedProcess(live.pid, { platform });
+        removeLauncherState(statePaths);
+        for (let i = 0; i < 15; i += 1) {
+          if (!(await probeLoopbackPort({ host: baseConfig.host, port: live.port, timeoutMs: 120 })).occupied) break;
+          await sleep(60);
+        }
+        if (args.port !== null && args.port !== undefined && args.port > 0) targetPort = args.port;
+        else if (args.port === 0 || (await probeLoopbackPort({ host: baseConfig.host, port: live.port, timeoutMs: 150 })).occupied) {
+          targetPort = await allocateEphemeralLoopbackPort(baseConfig.host);
+        } else {
+          targetPort = live.port;
+        }
+        mode = 'refreshed';
       }
-      mode = 'refreshed';
     }
   }
 

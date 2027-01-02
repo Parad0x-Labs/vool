@@ -192,18 +192,25 @@ export function buildOsSecretStoreCatalog({
   platform = process.platform,
   serviceName = DEFAULT_SERVICE_NAME,
   hasSecretTool = undefined,
+  includeDirectProviders = true,
 } = {}) {
   return {
     platform,
     service_name: serviceName,
     openrouter_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openrouter_api_key', serviceName, hasSecretTool }),
     vool_cloud_token: buildOsSecretStoreCommand({ platform, secretKey: 'vool_cloud_token', serviceName, hasSecretTool }),
-    gemini_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'gemini_api_key', serviceName, hasSecretTool }),
-    anthropic_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'anthropic_api_key', serviceName, hasSecretTool }),
-    openai_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openai_api_key', serviceName, hasSecretTool }),
-    groq_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'groq_api_key', serviceName, hasSecretTool }),
-    deepseek_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'deepseek_api_key', serviceName, hasSecretTool }),
-    xai_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'xai_api_key', serviceName, hasSecretTool }),
+    ...(includeDirectProviders
+      ? {
+          gemini_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'gemini_api_key', serviceName, hasSecretTool }),
+          anthropic_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'anthropic_api_key', serviceName, hasSecretTool }),
+          openai_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openai_api_key', serviceName, hasSecretTool }),
+          groq_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'groq_api_key', serviceName, hasSecretTool }),
+          deepseek_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'deepseek_api_key', serviceName, hasSecretTool }),
+          xai_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'xai_api_key', serviceName, hasSecretTool }),
+        }
+      : {
+          direct_provider_secret_keys: ['gemini_api_key', 'anthropic_api_key', 'openai_api_key', 'groq_api_key', 'deepseek_api_key', 'xai_api_key'],
+        }),
     exa_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'exa_api_key', serviceName, hasSecretTool }),
     brave_search_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'brave_search_api_key', serviceName, hasSecretTool }),
     tavily_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'tavily_api_key', serviceName, hasSecretTool }),
