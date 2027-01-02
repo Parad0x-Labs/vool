@@ -10,6 +10,7 @@ import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, ren
 import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
 import { buildAnchorTurnBar } from '/vool_anchor_ui.js';
 import { applyCustomPaletteToDocument, createCustomPaletteSettingsController, installSystemThemeMediaListener } from '/vool_custom_palette.js';
+import { createVerifiedCatalogController } from '/vool_verified_catalog.js';
 import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
@@ -9537,6 +9538,7 @@ async function handleCreateSkill() {
     setExtensionsStatus(err.message || `Failed creating skill "${id}".`, true);
   }
 }
+const verifiedCatalogUi = createVerifiedCatalogController({ api: (...a) => api(...a), setExtensionsStatus: (...a) => setExtensionsStatus(...a), setBanner: (...a) => setBanner(...a), refreshExtensions: () => loadExtensionsPanel() });
 async function loadExtensionsPanel() {
   if (!els.extList) return;
   try {
@@ -9545,6 +9547,7 @@ async function loadExtensionsPanel() {
     state.extensionsSummary = data.active_summary || null;
     renderExtensionsPanel();
     await loadSkillsFolder();
+    await verifiedCatalogUi.refresh();
   } catch (err) {
     setExtensionsStatus(err.message || 'Failed to load extensions.', true);
   }

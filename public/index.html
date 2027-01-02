@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/designs.css" />
     <link rel="stylesheet" href="/vool_anchor.css" />
     <link rel="stylesheet" href="/vool_custom_palette.css" />
+    <link rel="stylesheet" href="/vool_verified_catalog.css" />
   </head>
   <body>
     <div id="forge-shell" class="fb-shell">
@@ -588,7 +589,7 @@
                     </div>
                   </details>
                 </section>
-                <section class="settings-group hidden" data-set-panel="extensions">
+                <section id="view-extensions" class="settings-group hidden" data-set-panel="extensions">
                   <div class="settings-card">
                     <div class="memory-entry-hdr">
                       <div>
@@ -641,6 +642,7 @@
                     <div id="ext-skills-dir-path" class="field-help mono">Loading skills folder…</div>
                     <div id="ext-discovered-skills" class="ext-discovered-list"></div>
                   </div>
+                  <div id="ext-verified-catalog-mount"></div>
                   <details id="ext-manual-register-details" class="settings-disclosure">
                     <summary class="settings-disclosure-summary">Advanced: Add an external skill folder or local MCP plugin</summary>
                     <div class="settings-disclosure-body">
