@@ -63,7 +63,7 @@ function parseOutArg() {
   const idx = process.argv.indexOf('--out');
   if (idx !== -1 && process.argv[idx + 1]) return path.resolve(process.argv[idx + 1]);
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.4'}`);
+  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.5'}`);
 }
 
 export function pruneRemovedRemoteFiles(outDir, candidates = []) {

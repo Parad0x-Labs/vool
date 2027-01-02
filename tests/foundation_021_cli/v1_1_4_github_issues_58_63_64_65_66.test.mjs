@@ -71,10 +71,11 @@ test('Issue #58: /api/support/submit-bug-report emits prefilled public_github_is
 
     assert.equal(typeof sub.public_github_issue_url, 'string');
     const pubUrl = new URL(sub.public_github_issue_url);
+    const pkgVersion = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
     assert.equal(pubUrl.origin + pubUrl.pathname, 'https://github.com/Parad0x-Labs/vool/issues/new');
     assert.equal(pubUrl.searchParams.get('template'), 'bug_report.yml');
     assert.match(String(pubUrl.searchParams.get('title')), /^\[Bug\]: Blank advisory fallback/);
-    assert.match(String(pubUrl.searchParams.get('version')), /^v1\.1\.4 Goblin/);
+    assert.equal(String(pubUrl.searchParams.get('version')).startsWith(`v${pkgVersion} Goblin`), true);
     assert.match(String(pubUrl.searchParams.get('steps')), /Click Report Bug/);
     assert.match(String(pubUrl.searchParams.get('expected')), /Runtime & Sanitized Context/);
 
