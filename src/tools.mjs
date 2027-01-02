@@ -1827,7 +1827,7 @@ export class ToolExecutor {
         hadToolError: lastStepHadToolError,
       });
       const effectiveThinkParam =
-        forceThinkOffNext && (modelInfo?.supports_thinking || pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud')
+        forceThinkOffNext && (modelInfo?.supports_thinking || isCloudProvider(pinnedProvider))
           ? false
           : stepThinkParam;
       forceThinkOffNext = false;
@@ -1858,7 +1858,9 @@ export class ToolExecutor {
                   const err = new Error(
                     pinnedProvider === 'vool_cloud'
                       ? 'VOOL Spark token was removed before retry.'
-                      : 'OpenRouter API key was removed before retry.',
+                      : pinnedProvider === 'openrouter'
+                        ? 'OpenRouter API key was removed before retry.'
+                        : `${client.label || pinnedProvider} API key was removed before retry.`,
                   );
                   err.statusCode = 400;
                   err.errorCode = 'provider_not_configured';
@@ -2196,7 +2198,7 @@ export class ToolExecutor {
           }
           if (
             !emptyThinkingRecovered &&
-            (modelInfo?.supports_thinking || pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') &&
+            (modelInfo?.supports_thinking || isCloudProvider(pinnedProvider)) &&
             combinedThinking.trim().length > 0
           ) {
             if (step >= maxSteps && !usedFinalizationExtension) {
@@ -2631,20 +2633,14 @@ export class ToolExecutor {
     let finalSlotStatus = 'completed';
     try {
       const liveSettingsBeforeSlot = this.db.getSettings();
-      const pinnedCloudBaseUrl =
-        pinnedProvider === 'openrouter'
-          ? resolveEffectiveCloudBaseUrl({
-              config: this.config,
-              settings: liveSettingsBeforeSlot,
-              pinnedBaseUrl: cont.pinnedCloudBaseUrl || null,
-            })
-          : pinnedProvider === 'vool_cloud'
-            ? resolveEffectiveVoolCloudBaseUrl({
-                config: this.config,
-                settings: liveSettingsBeforeSlot,
-                pinnedBaseUrl: cont.pinnedCloudBaseUrl || null,
-              })
-            : null;
+      const pinnedCloudBaseUrl = isCloudProvider(pinnedProvider)
+        ? resolveEffectiveProviderBaseUrl({
+            provider: pinnedProvider,
+            config: this.config,
+            settings: liveSettingsBeforeSlot,
+            pinnedBaseUrl: cont.pinnedCloudBaseUrl || null,
+          })
+        : null;
       if (chatRuntime.scheduler) {
         const resourceKey = resolveResourceKey({
           provider: pinnedProvider,
@@ -6084,20 +6080,14 @@ export class ToolExecutor {
       const pinnedModel = turn.requested_model;
       const providerClient = chatRuntime.getProviderClient(pinnedProvider);
       const preSettings = this.db.getSettings();
-      const pinnedCloudBaseUrl =
-        pinnedProvider === 'openrouter'
-          ? resolveEffectiveCloudBaseUrl({
-              config: this.config,
-              settings: preSettings,
-              pinnedBaseUrl: resumeState?.pinnedCloudBaseUrl || null,
-            })
-          : pinnedProvider === 'vool_cloud'
-            ? resolveEffectiveVoolCloudBaseUrl({
-                config: this.config,
-                settings: preSettings,
-                pinnedBaseUrl: resumeState?.pinnedCloudBaseUrl || null,
-              })
-            : null;
+      const pinnedCloudBaseUrl = isCloudProvider(pinnedProvider)
+        ? resolveEffectiveProviderBaseUrl({
+            provider: pinnedProvider,
+            config: this.config,
+            settings: preSettings,
+            pinnedBaseUrl: resumeState?.pinnedCloudBaseUrl || null,
+          })
+        : null;
       if (chatRuntime.scheduler) {
         const resourceKey = resolveResourceKey({
           provider: pinnedProvider,

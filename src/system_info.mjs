@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { execFileSync } from 'node:child_process';
-import { computeBuildProvenance } from './config.mjs';
+import { computeBuildProvenance, isCloudProvider } from './config.mjs';
 import { resolveEffectiveContext } from './budget.mjs';
 import { buildOsSecretStoreCatalog } from './secrets.mjs';
 import { computeHardwareEnvelope } from './local/compute_envelope.mjs';
@@ -669,7 +669,7 @@ export function buildSelfAwarenessSnapshot({ config, selfContext = null }) {
           tools_enabled: Boolean(chat.tools_enabled),
           web_enabled: Boolean(chat.web_enabled && settings.web_access_enabled !== false),
           workspace_root:
-            ctx.isCloudTurn || chat.provider === 'openrouter' || chat.provider === 'vool_cloud'
+            ctx.isCloudTurn || isCloudProvider(chat.provider)
               ? chat.workspace_root
                 ? '<workspace-bound>'
                 : null
@@ -808,9 +808,7 @@ export async function collectSystemInfo({
 }) {
   const effectiveWorkspaceRoot = chatWorkspaceRoot ?? workspaceRoot ?? null;
   const isCloudSysTurn = Boolean(
-    selfContext?.isCloudTurn ||
-      selfContext?.chat?.provider === 'openrouter' ||
-      selfContext?.chat?.provider === 'vool_cloud',
+    selfContext?.isCloudTurn || isCloudProvider(selfContext?.chat?.provider || 'ollama'),
   );
   const s = String(scope || 'basic').toLowerCase();
   const isBasic = s === 'basic';
