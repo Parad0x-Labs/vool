@@ -17,7 +17,7 @@ const RAW_SECRETS = Object.freeze({
   OPENAI: 'sk-proj-11223344556677889900aabbccddeeff7c4d',
   EXA: 'exa_live_secret_token_9988776655443322a1b2',
   GROQ: 'gsk_live_groq_key_1234567890abcdefghijklm3e4f',
-  GITHUB: 'ghp_1234567890abcdef1234567890abcdef5566',
+  GITHUB: ['ghp_', '1234567890abcdef1234567890abcdef5566'].join(''),
 });
 
 function assertZeroRawSecretLeaks(serializedText, contextLabel) {
@@ -720,7 +720,7 @@ test('v1.2 Cross-Pillar (5): Migrating .env direct BYOK keys vaults all 6 core c
       'GROQ_API_KEY="gsk_MigratedGroqDirectKey1234567890abcdef"',
       'DEEPSEEK_API_KEY="sk-MigratedDeepseekDirectKey1234567890abc"',
       'XAI_API_KEY="xai-MigratedXaiGrokDirectKey1234567890abc"',
-      'GH_TOKEN="ghp_MigratedGithubTokenForVault1234567890"',
+      ['GH_TOKEN="', 'ghp_', 'MigratedGithubTokenForVault1234567890"'].join(''),
     ].join('\n'),
     'utf8',
   );

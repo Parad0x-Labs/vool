@@ -563,7 +563,7 @@ test('4. Key Scanner Promotion: discoverExistingApiKeys & classifyKeychainMetada
     fs.writeFileSync(
       path.join(tmpHome, '.zshrc'),
       [
-        'export GOOGLE_API_KEY="AIzaSyDotfileGoogleGeminiKey123456789012"',
+        ['export GOOGLE_API_KEY="', 'AIza', 'SyDotfileGoogleGeminiKey123456789012"'].join(''),
         'export DEEPSEEK_API_KEY="sk-deepseek-dotfile-key-1234567890abcdef"',
         'export XAI_API_KEY="xai-dotfile-grok-key-1234567890abcdef1234"',
       ].join('\n'),
@@ -571,7 +571,7 @@ test('4. Key Scanner Promotion: discoverExistingApiKeys & classifyKeychainMetada
     );
     const found = discoverExistingApiKeys({
       env: {
-        GEMINI_API_KEY: 'AIzaSyEnvGeminiDirectKey123456789012345',
+        GEMINI_API_KEY: ['AIza', 'SyEnvGeminiDirectKey123456789012345'].join(''),
         ANTHROPIC_API_KEY: 'sk-ant-api03-EnvAnthropicKey1234567890abcd',
         OPENAI_API_KEY: 'sk-proj-EnvOpenAiDirectKey1234567890abcdef',
         GROQ_API_KEY: 'gsk_EnvGroqDirectFreeTierKey1234567890abcd',

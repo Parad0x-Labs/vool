@@ -224,10 +224,10 @@ jobs:
           process.exit(0);
           EOF
 
-  rust-tauri-acl-audit:
-    name: 3 · macOS 15 Suite (Node 22 + Rust Tauri v2 ACL + Chrome Playwright UI E2E)
+  macos-node-and-ui:
+    name: 2b · macOS 15 Node 22 Seatbelt & Chrome Playwright UI Suite
     needs: zero-bloat-and-security-static
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -262,8 +262,8 @@ jobs:
             console.error(`Test discovery mismatch: found ${all.length}, expected ${expected}`);
             process.exit(1);
           }
-          console.log(`Running all ${all.length} macOS test suites (--test-concurrency=6)...`);
-          const fastRun = spawnSync(process.execPath, ['--test', '--test-concurrency=6', ...all], { stdio: 'inherit' });
+          console.log(`Running all ${all.length} macOS test suites (--test-concurrency=4)...`);
+          const fastRun = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...all], { stdio: 'inherit' });
           if (fastRun.status === 0) process.exit(0);
 
           console.warn('::notice title=Isolated Triage::Parallel run exited non-zero; re-verifying sequentially...');
@@ -281,6 +281,36 @@ jobs:
           }
           process.exit(0);
           EOF
+      - uses: actions/setup-python@v7
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        with:
+          python-version: '3.12'
+      - name: Install Playwright Python Runner
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        run: |
+          pip install playwright
+          playwright install chrome
+      - name: Run F018 & F019 Chrome Playwright Desktop UI Suites
+        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+        env:
+          GOBLIN_SECRET_STORE: memory
+          GOBLIN_DISABLE_SOUND: '1'
+        run: |
+          python3 scripts/foundation_018/verify_f018_ui_and_reload.py
+          python3 scripts/foundation_019/verify_f019_desktop_ui.py
+
+  rust-tauri-acl-audit:
+    name: 3 · Rust Tauri v2 ACL & Cargo Security Audit
+    needs: zero-bloat-and-security-static
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.24.0'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -312,27 +342,10 @@ jobs:
       - name: RustSec Advisory Audit (Cargo.lock)
         working-directory: desktop/src-tauri
         run: cargo audit
-      - uses: actions/setup-python@v7
-        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
-        with:
-          python-version: '3.12'
-      - name: Install Playwright Python Runner
-        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
-        run: |
-          pip install playwright
-          playwright install chrome
-      - name: Run F018 & F019 Chrome Playwright Desktop UI Suites
-        if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
-        env:
-          GOBLIN_SECRET_STORE: memory
-          GOBLIN_DISABLE_SOUND: '1'
-        run: |
-          python3 scripts/foundation_018/verify_f018_ui_and_reload.py
-          python3 scripts/foundation_019/verify_f019_desktop_ui.py
 
   quality-and-safety-report:
     name: 4 · VOOL Quality, Zero-Dep & Cryptographic Safety Report
-    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit]
+    needs: [zero-bloat-and-security-static, node-stdlib-matrix, macos-node-and-ui, rust-tauri-acl-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -345,7 +358,7 @@ jobs:
           node -e '
           const needs = JSON.parse(process.env.NEEDS_JSON || "{}");
           const uiChanged = String(process.env.UI_CHANGED || "") === "true";
-          const alwaysRequired = ["zero-bloat-and-security-static", "node-stdlib-matrix", "rust-tauri-acl-audit"];
+          const alwaysRequired = ["zero-bloat-and-security-static", "node-stdlib-matrix", "macos-node-and-ui", "rust-tauri-acl-audit"];
           const errors = [];
           for (const jobId of alwaysRequired) {
             const res = needs[jobId]?.result || "missing";
@@ -368,7 +381,7 @@ jobs:
           | **Compact Modular Footprint** | ✅ PASS | \`< 100K\` shipped LOC cap · \`<= 400\` LOC modular helpers |
           | **Strict CSP & DOM XSS Gate** | ✅ PASS | \`0\` \`.innerHTML\` / \`eval\` / inline \`style=""\` |
           | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` binary \`/Users/\` strings |
-          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (zero-install matrix) |
+          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS 15 + Windows x64 (zero-install matrix) |
           | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | Loopback-only IPC ACL · \`<= 5\` direct crates · \`0\` RustSec CVEs |
           | **Chrome Playwright UI E2E Gate** | ✅ PASS | Enforced on all code/UI PRs, \`main\` merges & release tags |
           | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
@@ -378,7 +391,7 @@ jobs:
     name: 4c · Release Bundles, SHA-256 / SHA3-512 & Provenance Attestation
     needs: [quality-and-safety-report]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     permissions:
       contents: write
