@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { VALID_APPEARANCE_ACCENTS } from './appearance_palette.mjs';
+
+export { VALID_APPEARANCE_ACCENTS };
 
 export function newId(prefix) {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -7,7 +10,6 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
-export const VALID_APPEARANCE_ACCENTS = new Set(['amber', 'steel', 'emerald', 'violet']);
 export const VALID_APPEARANCE_DENSITIES = new Set(['compact', 'comfortable', 'spacious']);
 export const VALID_APPEARANCE_FONT_SCALES = new Set([95, 100, 110]);
 export const VALID_MEMORY_POLICIES_DB = new Set(['off', 'explicit_only', 'opt_in_learning']);
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keep_alive: null,
   theme: 'system',
   appearance_accent: 'amber',
+  appearance_custom_colors: null,
   appearance_density: 'comfortable',
   appearance_font_scale: 100,
   ui_language: 'en',

@@ -760,6 +760,7 @@ export function buildSelfAwarenessSnapshot({ config, selfContext = null }) {
     appearance: {
       theme: settings.theme || 'system',
       accent: settings.appearance_accent || 'amber',
+      custom_colors: settings.appearance_custom_colors || null,
       density: settings.appearance_density || 'comfortable',
       font_scale: Number(settings.appearance_font_scale || 100),
       safety_chrome_modifiable: false,

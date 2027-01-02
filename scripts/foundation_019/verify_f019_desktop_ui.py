@@ -464,6 +464,11 @@ def main():
             assert page.locator("#onboarding-dialog").evaluate("el => el.open") is False, "Cold boot must not auto-pop blocking onboarding modal"
             page.goto(f"{base}/?onboarding=1", wait_until="domcontentloaded")
             page.wait_for_selector("#onboarding-dialog[open]", state="visible", timeout=10000)
+            wait_until(
+                lambda: "Local Ollama ready" in (page.locator("#onboarding-dialog").text_content() or "")
+                and page.locator("#onboarding-model-select option").count() >= 1,
+                timeout=10.0,
+            )
             ob_txt = page.locator("#onboarding-dialog").text_content() or ""
             assert "Welcome to VOOL" in ob_txt, ob_txt
             assert "GOBLIN" not in ob_txt, f"Onboarding copy should use VOOL without GOBLIN: {ob_txt}"
@@ -654,6 +659,10 @@ def main():
             # Open folded OpenRouter Model Picker popover
             page.click("#or-model-picker-btn")
             page.wait_for_selector("#or-model-picker-panel:not(.hidden)", timeout=5000)
+            wait_until(
+                lambda: page.locator("#or-picker-list details.or-picker-group").count() >= 3,
+                timeout=8.0,
+            )
             group_keys = page.locator("#or-picker-list details.or-picker-group").evaluate_all("els => els.map(e => e.dataset.orGroup)")
             assert group_keys[0] == "__free__", f"Free & Trial must be 1st: {group_keys}"
             assert group_keys[1] == "__favorites__", f"Favorites must be 2nd: {group_keys}"
@@ -701,6 +710,10 @@ def main():
 
             # 5g. RC6 + RC8 + RC13: Live Provider Status Pill (Ready · PQ-TLS on Cloud), Dismissible Cloud Banner,
             # Composer Send vs Chat Token Meter spacing, and 1-click Governed Skill Save Card with Conflict Resolution
+            wait_until(
+                lambda: (page.locator("#provider-status-pill").text_content() or "").strip() == "Ready · PQ-TLS",
+                timeout=6.0,
+            )
             pill_or_txt = (page.locator("#provider-status-pill").text_content() or "").strip()
             pill_or_title = page.locator("#provider-status-pill").get_attribute("title") or ""
             assert pill_or_txt == "Ready · PQ-TLS", f"Expected OpenRouter provider status pill 'Ready · PQ-TLS', got {pill_or_txt!r}"

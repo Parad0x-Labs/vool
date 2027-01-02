@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_PORT } from './config.mjs';
 import { isPrivateOrReservedIp } from './web.mjs';
 import { reconcileBootCrashRecovery } from './tools/db_boot_recovery.mjs';
+import { canonicalizeStoredCustomColors, mergeAndValidateCustomColors } from './tools/appearance_palette.mjs';
 import {
   DEFAULT_SETTINGS,
   RULE_SECRET_RE,
@@ -530,6 +531,7 @@ export class GoblinDB {
       if (typeof row.key === 'string' && (row.key.startsWith('_migration_') || row.key.startsWith('_internal_'))) continue;
       try { merged[row.key] = JSON.parse(row.value_json); } catch {}
     }
+    merged.appearance_custom_colors = canonicalizeStoredCustomColors(merged.appearance_custom_colors);
     return merged;
   }
   getInternalMeta(key) {
@@ -769,6 +771,9 @@ export class GoblinDB {
           v = Boolean(v);
         }
         if (k === 'appearance_accent' && !VALID_APPEARANCE_ACCENTS.has(String(v))) v = DEFAULT_SETTINGS.appearance_accent;
+        if (k === 'appearance_custom_colors') {
+          v = mergeAndValidateCustomColors(currentSettings.appearance_custom_colors, rawVal);
+        }
         if (k === 'appearance_density' && !VALID_APPEARANCE_DENSITIES.has(String(v))) v = DEFAULT_SETTINGS.appearance_density;
         if (k === 'appearance_font_scale') {
           const n = Number(v);

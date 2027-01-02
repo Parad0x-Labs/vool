@@ -391,6 +391,10 @@ def main():
             page.goto(f"{base}/?boot={BOOT_NONCE}", wait_until="domcontentloaded")
             page.wait_for_selector(".brand-tag", state="visible", timeout=10000)
             page.wait_for_selector("#model-select option", state="attached", timeout=10000)
+            wait_until(
+                lambda: "1.1.6" in (page.locator("#status-runtime-text").text_content() or ""),
+                timeout=8.0,
+            )
             assert "boot=" not in page.url, f"Expected ?boot= stripped from URL bar, got {page.url}"
             brand = (page.locator(".brand-tag").text_content() or "").strip()
             status_rt = (page.locator("#status-runtime-text").text_content() or "").strip()
