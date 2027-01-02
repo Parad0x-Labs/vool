@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { computeHardwareEnvelope, getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
-import { resolveZeroSpillLocalNumCtx } from './local/kv_slot_budget.mjs';
+import { estimateKvAndScratchBytes, resolveZeroSpillLocalNumCtx } from './local/kv_slot_budget.mjs';
+import { computeLocalKvPrefillTelemetry } from './local/local_kv_telemetry.mjs';
 
 export function resolveDefaultLocalKeepAlive({
   platform = !process.env.NODE_TEST_CONTEXT ? process.platform : 'darwin',
@@ -90,6 +91,7 @@ export function resolveEffectiveContext({
   runtimeSafeCtxCap = null,
   platform = undefined,
   systemRamBytes = undefined,
+  kvCacheType = undefined,
 } = {}) {
   const nativeCtx =
     modelInfo && typeof modelInfo.context_length === 'number' && modelInfo.context_length > 0
@@ -113,17 +115,34 @@ export function resolveEffectiveContext({
   }
   if (verified && nativeCtx !== null) {
     const pLow = String(provider || modelInfo?.provider || '').toLowerCase();
-    if (pLow === 'openrouter' || pLow === 'vool_cloud') {
+    const isCloudProv =
+      pLow === 'openrouter' ||
+      pLow === 'vool_cloud' ||
+      pLow === 'cloud' ||
+      pLow === 'anthropic' ||
+      pLow === 'openai' ||
+      pLow === 'google' ||
+      pLow === 'gemini';
+    if (isCloudProv) {
       const mId = String(modelName || modelInfo?.name || '').trim().toLowerCase();
+      const explicitToolCtx =
+        toolsEnabled &&
+        typeof modelInfo?.tool_context_length === 'number' &&
+        Number.isFinite(modelInfo.tool_context_length) &&
+        modelInfo.tool_context_length > 0
+          ? Math.floor(modelInfo.tool_context_length)
+          : null;
       const voolToolCap =
         toolsEnabled && (pLow === 'vool_cloud' || mId.startsWith('vool/'))
-          ? mId === 'vool/frontier'
-            ? 160_000
-            : /^vool\/(?:mind|auto|fast)$/.test(mId) || !mId
-              ? 130_000
-              : null
-          : null;
-      const rawCap = voolToolCap ? Math.min(262144, voolToolCap) : 262144;
+          ? explicitToolCtx ??
+            (mId === 'vool/frontier'
+              ? 160_000
+              : /^vool\/(?:mind|auto|fast)$/.test(mId) || !mId
+                ? 130_000
+                : null)
+          : explicitToolCtx;
+      const cloudPracticalCap = 262_144;
+      const rawCap = voolToolCap ? Math.min(cloudPracticalCap, voolToolCap) : cloudPracticalCap;
       const effective = Math.min(nativeCtx, rawCap);
       return {
         effective_context: effective,
@@ -132,6 +151,7 @@ export function resolveEffectiveContext({
         source: voolToolCap && effective < nativeCtx ? 'vool_fleet_tool_cap' : effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified',
       };
     }
+    const GiB = 1024 ** 3;
     const paramsB = parseParameterBillions(modelInfo?.details?.parameter_size);
     const modelBytes = Number(modelInfo?.size_bytes ?? modelInfo?.size ?? 0);
     const memBudget = typeof localMemoryBytes === 'number' && localMemoryBytes > 0
@@ -147,19 +167,64 @@ export function resolveEffectiveContext({
           : 0;
     const effPlatform = platform ?? (!process.env.NODE_TEST_CONTEXT ? process.platform : null);
     const effSysRam = typeof systemRamBytes === 'number' && systemRamBytes > 0 ? systemRamBytes : (!process.env.NODE_TEST_CONTEXT ? os.totalmem() : 0);
-    const { effective, vramClamped } = resolveZeroSpillLocalNumCtx({
+    const effKvCacheType = String(
+      kvCacheType ??
+        modelInfo?.kv_cache_type ??
+        (!process.env.NODE_TEST_CONTEXT ? process.env.OLLAMA_KV_CACHE_TYPE : '') ??
+        '',
+    )
+      .trim()
+      .toLowerCase();
+    const hasQ8Kv =
+      effKvCacheType === 'q8_0' ||
+      (Boolean(modelInfo?.goblin_managed_ollama) && effPlatform !== null && effPlatform !== 'win32');
+
+    let { effective, vramClamped } = resolveZeroSpillLocalNumCtx({
       nativeCtx,
       paramsB,
       modelBytes,
       memBudget,
       usableVramBytes,
       kvGeometry: modelInfo?.kv_geometry || null,
-      goblinManagedOllama: Boolean(modelInfo?.goblin_managed_ollama),
+      goblinManagedOllama: hasQ8Kv || Boolean(modelInfo?.goblin_managed_ollama),
       effPlatform,
       effSysRam,
       safeRuntimeCap,
       toolsEnabled: Boolean(toolsEnabled),
     });
+
+    // High-headroom Apple Silicon / Linux (or explicit q8_0 KV) 48K (49,152) local context unlock:
+    // Requires >= 22 GiB memory pool, non-win32 (unless explicit kvCacheType === 'q8_0'),
+    // weight footprint < 45% memory pressure, nativeCtx >= 65,536, and full zero-spill accelerator fit.
+    const effectiveHostPool = memBudget > 0 ? memBudget : effSysRam;
+    const effectiveWeightBytes =
+      modelBytes > 0
+        ? modelBytes
+        : effectiveHostPool >= 22 * GiB && paramsB !== null && paramsB > 0
+          ? Math.round(paramsB * 0.75 * GiB)
+          : 0;
+    const allowHighHeadroom48k =
+      !vramClamped &&
+      nativeCtx >= 65_536 &&
+      effectiveHostPool >= 22 * GiB &&
+      effectiveWeightBytes > 0 &&
+      effectiveWeightBytes / effectiveHostPool < 0.45 &&
+      (effPlatform !== 'win32' || effKvCacheType === 'q8_0') &&
+      !(safeRuntimeCap >= 2048 && safeRuntimeCap < 49_152);
+
+    if (allowHighHeadroom48k && effective < 49_152) {
+      const kv48kBytes = estimateKvAndScratchBytes({
+        numCtx: 49_152,
+        kvGeometry: modelInfo?.kv_geometry || null,
+        modelBytes: effectiveWeightBytes,
+        goblinManagedOllama: hasQ8Kv,
+      });
+      const fitsAccelerator = usableVramBytes <= 0 || effectiveWeightBytes + kv48kBytes <= usableVramBytes;
+      if (fitsAccelerator) {
+        effective = Math.min(nativeCtx, 49_152);
+      }
+    }
+
     return {
       effective_context: effective,
       native_context_length: nativeCtx,
@@ -505,6 +570,18 @@ export function formatProviderCallBreakdown(providerCalls = []) {
       load_ms: c.load_duration_ns != null ? Math.round(c.load_duration_ns / 1e6) : null,
       prompt_eval_ms: c.prompt_eval_duration_ns != null ? Math.round(c.prompt_eval_duration_ns / 1e6) : null,
       eval_ms: c.eval_duration_ns != null ? Math.round(c.eval_duration_ns / 1e6) : null,
+      local_kv_telemetry:
+        c.local_kv_telemetry ??
+        (c.provider === 'ollama'
+          ? computeLocalKvPrefillTelemetry({
+              promptEvalCount: c.prompt_eval_count,
+              promptEvalDurationNs: c.prompt_eval_duration_ns,
+              evalCount: c.eval_count,
+              evalDurationNs: c.eval_duration_ns,
+              estimatedPromptTokens: c.prompt_tokens_est,
+              loadDurationNs: c.load_duration_ns,
+            })
+          : null),
       retry_reason: c.retry_reason || null,
       transport_retry_count: tRetries,
       continuation_reason: contReason,

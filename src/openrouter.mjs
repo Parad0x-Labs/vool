@@ -378,6 +378,7 @@ export class OpenRouterClient {
     const isVoolCloud = this.providerId === 'vool_cloud';
     const defaultStreamBase = isLocalOpenAi ? 'http://127.0.0.1:1234/v1' : isVoolCloud ? 'https://cloud.vool.dev/v1' : 'https://openrouter.ai/api/v1';
     const pinnedBaseUrl = String(baseUrl || this.baseUrl || defaultStreamBase).trim().replace(/\/+$/, '');
+    const isVoolCloudEndpoint = isVoolCloud || /^https?:\/\/cloud\.vool\.dev(?:\/|$)/i.test(pinnedBaseUrl);
     if (isLocalOpenAi && !isLoopbackOpenAiUrl(pinnedBaseUrl)) {
       throw new Error('local_openai base URL must be a local loopback address (127.0.0.1, localhost, or [::1]).');
     }
@@ -493,6 +494,8 @@ export class OpenRouterClient {
     let res = null;
     let reasoningFallbacksUsed = 0;
     let transientStreamRetries = 0;
+    let sendVoolStreamRetryHdr = false;
+    let voolStream429Retried = false;
     while (true) {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (signal?.aborted) {
@@ -569,7 +572,11 @@ export class OpenRouterClient {
         const doFetch = this.fetchImpl || fetch;
         res = await doFetch(`${pinnedBaseUrl}/chat/completions`, {
           method: 'POST',
-          headers: { ...this.#headers(liveApiKey), ...clientSignalHdrs },
+          headers: {
+            ...this.#headers(liveApiKey),
+            ...clientSignalHdrs,
+            ...(isVoolCloudEndpoint && sendVoolStreamRetryHdr ? { 'X-VOOL-Stream-Retry': '1' } : {}),
+          },
           body: JSON.stringify(body),
           signal: preFetchAbort.signal,
           dispatcher: getCloudHttpsDispatcher(pinnedBaseUrl),
@@ -599,6 +606,34 @@ export class OpenRouterClient {
       if (res.status === 429 && attempt < maxRetries) {
         const err429Text = await res.text().catch(() => '');
         const cls429 = classifyUpstreamHttpError(429, err429Text);
+        let rawSub429 = null, bodyRetryMs = null;
+        try {
+          const p429 = JSON.parse(String(err429Text || '').trim());
+          const eo = p429?.error && typeof p429.error === 'object' ? p429.error : p429;
+          if (typeof eo?.code === 'string') rawSub429 = eo.code.trim().toLowerCase();
+          const raSec = Number(eo?.retry_after_s ?? eo?.retry_after ?? eo?.retry_after_seconds ?? p429?.retry_after_s);
+          if (Number.isFinite(raSec) && raSec > 0) bodyRetryMs = Math.round(raSec * 1000);
+        } catch {}
+        const rawRetryAfterMs = this.#parseRetryAfterMs(res.headers?.get?.('retry-after'));
+        if (isVoolCloudEndpoint && (cls429.errorCode === 'max_concurrent_streams' || rawSub429 === 'rate_limit_exceeded')) {
+          if (voolStream429Retried) {
+            const err = new Error(formatOpenRouterError(429, err429Text));
+            err.statusCode = 429;
+            err.errorCode = cls429.errorCode || 'rate_limited';
+            err.retryCount = retryCount;
+            throw err;
+          }
+          voolStream429Retried = true;
+          sendVoolStreamRetryHdr = true;
+          const hintMs = rawRetryAfterMs ?? bodyRetryMs;
+          const waitMs = hintMs !== null && hintMs > 0 ? Math.min(3000, hintMs) : 1500;
+          retryCount += 1;
+          lastRetryReason = `rate_limit_429_attempt_${retryCount}`;
+          try { onRetry?.({ attempt: retryCount, status: 429, waitMs, retryAfterMs: hintMs }); } catch {}
+          try { await this.#abortableSleep(waitMs, signal); }
+          catch (sleepErr) { if (sleepErr?.name === 'AbortError' || signal?.aborted) return abortedReturn(retryCount, lastRetryReason); throw sleepErr; }
+          continue;
+        }
         if (cls429.skip429Retry) {
           const err = new Error(formatOpenRouterError(429, err429Text));
           err.statusCode = 429;
@@ -606,7 +641,6 @@ export class OpenRouterClient {
           err.retryCount = retryCount;
           throw err;
         }
-        const rawRetryAfterMs = this.#parseRetryAfterMs(res.headers?.get?.('retry-after'));
         if (rawRetryAfterMs !== null && rawRetryAfterMs > this.retryOptions.maxBackoffMs) {
           const waitSec = Math.ceil(rawRetryAfterMs / 1000);
           const capSec = Math.ceil(this.retryOptions.maxBackoffMs / 1000);
@@ -622,6 +656,7 @@ export class OpenRouterClient {
         }
         const expMs = Math.min(this.retryOptions.maxBackoffMs, Math.round(this.retryOptions.baseBackoffMs * Math.pow(2, attempt)));
         const waitMs = rawRetryAfterMs !== null ? rawRetryAfterMs : expMs;
+        if (isVoolCloudEndpoint) sendVoolStreamRetryHdr = true;
         retryCount += 1;
         lastRetryReason = `rate_limit_429_attempt_${retryCount}`;
         try { onRetry?.({ attempt: retryCount, status: 429, waitMs, retryAfterMs: rawRetryAfterMs }); } catch {}
@@ -946,6 +981,7 @@ export class OpenRouterClient {
     const producedNoVisibleOrTools = !contentText && toolCalls.length === 0;
     if (!aborted && !idleTimedOut && !completedCleanly && producedNoVisibleOrTools && transientStreamRetries < 2) {
       transientStreamRetries += 1; retryCount += 1; thinkingText = ''; lastRetryReason = 'transient_stream_error_retry';
+      if (isVoolCloudEndpoint) sendVoolStreamRetryHdr = true;
       try { await this.#abortableSleep(400 * transientStreamRetries, signal); }
       catch (sleepErr) { if (sleepErr?.name === 'AbortError' || signal?.aborted) return abortedReturn(retryCount, lastRetryReason); throw sleepErr; }
       continue;

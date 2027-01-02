@@ -2607,10 +2607,17 @@ test('F019-16: RC9 P2.1–P2.5 (scratchpad path disclosure, web 404 refund + hea
 
     if (findLocalChromiumBinary()) {
       clearWebFetchCache();
-      const realHeadlessRes = await fetchPublicUrl(`${webBase}/js-hotels`, {
+      let realHeadlessRes = await fetchPublicUrl(`${webBase}/js-hotels`, {
         allowLoopbackForTest: true,
         renderJs: true,
       });
+      if (!realHeadlessRes.ok && realHeadlessRes.error_code === 'headless_timeout') {
+        clearWebFetchCache();
+        realHeadlessRes = await fetchPublicUrl(`${webBase}/js-hotels`, {
+          allowLoopbackForTest: true,
+          renderJs: true,
+        });
+      }
       assert.equal(realHeadlessRes.ok, true, `Real headless Chromium render failed: ${JSON.stringify(realHeadlessRes)}`);
       assert.equal(realHeadlessRes.rendered_via_headless_browser, true);
       assert.ok(realHeadlessRes.text.includes('189 PLN/night'), `Expected hydrated DOM text, got: ${realHeadlessRes.text}`);

@@ -4289,6 +4289,10 @@ export class ToolExecutor {
           });
         } catch (err) {
           const code = err instanceof ExtensionError ? err.code : 'invalid_arguments';
+          let errMsg = err?.message || 'Skill execution rejected.';
+          if (/must end in \.py, \.mjs, \.js, \.cjs, or \.sh/i.test(errMsg)) {
+            errMsg += ' To read SKILL.md or non-executable skill templates, call ext_skill_read(skill_id) instead of ext_skill_run.';
+          }
           return recordFinished({
             targetPaths: [String(args.skill_id || ''), String(args.entrypoint || args.host_command || '')].filter(Boolean),
             permissionDecision: code === 'skill_file_hash_mismatch' ? 'denied_extension_policy' : 'rejected_schema',
@@ -4297,7 +4301,7 @@ export class ToolExecutor {
             observation: {
               ok: false,
               error_code: code,
-              error: err?.message || 'Skill execution rejected.',
+              error: errMsg,
             },
           });
         }
@@ -4796,6 +4800,7 @@ export class ToolExecutor {
           }
         } catch (err) {
           if (
+            !/\bskills\b|SKILL\.md/i.test(rawListPath) &&
             err instanceof WorkspaceError &&
             (err.code === 'not_found' || err.code === 'path_outside_workspace') &&
             (rawListPath.startsWith('~') || rawListPath.startsWith('/') || /^[A-Za-z]:[\\/]/.test(rawListPath))
@@ -5723,10 +5728,18 @@ export class ToolExecutor {
     } catch (err) {
       const code = err instanceof WorkspaceError ? err.code : 'tool_error';
       const isMutTool = FILE_MUTATION_TOOLS.has(toolName) || toolName === 'shell_run';
+      let errMsg = err?.message || String(err);
+      if (
+        (toolName === 'fs_read' || toolName === 'fs_list') &&
+        (code === 'not_found' || code === 'path_outside_workspace') &&
+        /\bskills\b|SKILL\.md/i.test(String(args?.path || ''))
+      ) {
+        errMsg += " To inspect an installed VOOL skill's SKILL.md or files, call ext_skill_read(skill_id) directly.";
+      }
       const obs = {
         ok: false,
         error_code: code,
-        error: err?.message || String(err),
+        error: errMsg,
         ...(isMutTool ? { file_modified: false } : {}),
         ...(err?.details ? { details: err.details } : {}),
       };

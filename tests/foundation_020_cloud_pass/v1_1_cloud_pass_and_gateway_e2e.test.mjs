@@ -1782,7 +1782,7 @@ test('F020-6: V2 Restart-Proof SQLite session_id + Sign-Out Rotation (0 /api/set
       assert.equal(cruiseHeader.shieldBadge?.text, 'Warm');
       assert.equal(cruiseHeader.cruiseBadge?.text, 'Cruise');
 
-      // 4. `429 max_concurrent_streams` MUST NOT retry (exactly 1 upstream attempt, persisted `max_concurrent_streams` code)
+      // 4. `429 max_concurrent_streams` performs at most 1 bounded `X-VOOL-Stream-Retry: 1` supersede attempt (no retry storm) and preserves `max_concurrent_streams` code
       nextMode = 'max_concurrent_streams';
       const reqsBefore429 = capturedReqs.length;
       await (await fetch(`${started.url}/api/chats/${encodeURIComponent(chatId)}/messages`, {
@@ -1790,7 +1790,8 @@ test('F020-6: V2 Restart-Proof SQLite session_id + Sign-Out Rotation (0 /api/set
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: 'Concurrent tab request' }),
       })).text();
-      assert.equal(capturedReqs.length - reqsBefore429, 1, '429 max_concurrent_streams MUST fail immediately without retry storm');
+      assert.equal(capturedReqs.length - reqsBefore429, 2, '429 max_concurrent_streams must do exactly 1 bounded X-VOOL-Stream-Retry attempt without retry storm');
+      assert.equal(capturedReqs.at(-1).headers['x-vool-stream-retry'], '1', 'Bounded 429 retry must send X-VOOL-Stream-Retry: 1');
       const snap429 = await (await fetch(`${started.url}/api/chats/${encodeURIComponent(chatId)}`)).json();
       assert.equal(snap429.turns.at(-1).error_code, 'max_concurrent_streams');
 
