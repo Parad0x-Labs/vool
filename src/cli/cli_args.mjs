@@ -9,6 +9,7 @@ export const KNOWN_SUBCOMMANDS = new Set([
   'spark',
   'gift',
   'gear',
+  'migrate',
   'status',
   'doctor',
   'help',
@@ -32,6 +33,7 @@ const KNOWN_CLI_FLAGS = new Set([
   '--yes-workspace', '--yolo', '--full-yolo', '--strict', '--standard', '--pull', '--accept-terms',
   '--portable', '--use-os-appdata', '--no-open', '--no-wait', '-q', '--query', '--prompt', '--cwd', '--mode',
   '--model', '-m', '--resume', '--email', '--tier', '--port', '--profile-dir',
+  '--from', '--dry-run', '--apply', '--include-quarantined-disabled',
 ]);
 
 function isKnownCliFlagToken(tok) {
@@ -76,6 +78,10 @@ export function parseVoolCliArgs(rawArgv = []) {
     port: null,
     useOsAppData: null,
     profileDir: null,
+    fromDir: null,
+    dryRun: false,
+    apply: false,
+    includeQuarantinedDisabled: false,
     noColor: false,
     help: false,
     version: false,
@@ -222,6 +228,17 @@ export function parseVoolCliArgs(rawArgv = []) {
       }
     } else if (arg.startsWith('--profile-dir=')) {
       out.profileDir = arg.slice('--profile-dir='.length);
+    } else if (arg === '--from') {
+      if (i + 1 >= argv.length || isKnownCliFlagToken(argv[i + 1])) out.errors.push('--from requires a directory path.');
+      else { out.fromDir = argv[i + 1]; i += 1; }
+    } else if (arg.startsWith('--from=')) {
+      out.fromDir = arg.slice('--from='.length);
+    } else if (arg === '--dry-run') {
+      out.dryRun = true;
+    } else if (arg === '--apply') {
+      out.apply = true;
+    } else if (arg === '--include-quarantined-disabled') {
+      out.includeQuarantinedDisabled = true;
     } else if (arg.startsWith('-')) {
       out.errors.push(`Unknown option: ${arg}`);
     } else {
@@ -237,6 +254,9 @@ export function parseVoolCliArgs(rawArgv = []) {
   }
   if (out.scratch && out.cwd) {
     out.errors.push('Conflicting workspace flags: choose either --scratch or --cwd <path>, not both.');
+  }
+  if (out.dryRun && out.apply) {
+    out.errors.push('Conflicting migration flags: choose either --dry-run or --apply, not both.');
   }
 
   if (out.explicitQueryFlag) {
@@ -302,6 +322,7 @@ export function formatVoolCliHelp() {
     '  vool spark [status|buy|pair|otp]  VOOL Spark balance, buy/pair [starter|pro|burst|<usdc>], OTP & Gift Cards',
     '  vool gift [VOOL-GIFT-...]         Preview & redeem a VOOL Spark Gift Card into OS Keychain',
     '  vool gear [--pull]                Inspect CPU/RAM/GPU 3-Gear tier & pull recommended local Champion',
+    '  vool migrate [source] [--apply]   Scan & import OpenClaw, Hermes, Claude, or Codex memories, skills, MCPs & keys',
     '  vool status [--json]              Check Desktop link, Keychain, PQ-TLS, 3-Gear hardware & active providers',
     '',
     'OPTIONS',

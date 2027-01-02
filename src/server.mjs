@@ -85,6 +85,7 @@ import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
 import { handleAnchorVerifyRoutes } from './routes/anchor_verify_routes.mjs';
 import { handleBugReportRoutes } from './routes/bug_report_routes.mjs';
+import { handleMigrateRoutes } from './routes/migrate_routes.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
 import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
 import { handleVoolCloudGiftRoutes } from './routes/vool_cloud_gift_routes.mjs';
@@ -2173,6 +2174,17 @@ export function createGoblinServer(overrides = {}) {
         (await handleBugReportRoutes({
           method, pathname, req, res, db, config, overrides, secretStore, memory,
           provenance, isTestEphemeral, isTauriDesktopShell, readJsonBody, sendJson,
+        })) !== false ||
+        res.writableEnded
+      ) {
+        return;
+      }
+
+      // ---- On-Demand Multi-Agent Migration & Security Scanner (`/api/migrate/*`) ----
+      if (
+        (await handleMigrateRoutes({
+          method, pathname, req, res, db, config, overrides, secretStore, memory,
+          extensionManager, getSecretsStatus, syncIntegrationsAfterSecretSave, runtimeRef, readJsonBody, sendJson,
         })) !== false ||
         res.writableEnded
       ) {

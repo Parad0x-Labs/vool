@@ -11,6 +11,7 @@ import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
 import { buildAnchorTurnBar } from '/vool_anchor_ui.js';
 import { applyCustomPaletteToDocument, createCustomPaletteSettingsController, installSystemThemeMediaListener } from '/vool_custom_palette.js';
 import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
+import { mountVoolMigrateUi } from '/vool_migrate_ui.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
 const STORAGE_DISCLOSURE_KEY = 'vool_forge_disclosure_v1';
@@ -13595,6 +13596,7 @@ async function launchWebSparkCheckout() {
 function initVoolCloudPassUi() {
   const dlg = $id('cloud-pass-dialog'); if (!dlg) return;
   mountVoolSparkGiftUi({ api, onActivated: activateClaimedVoolCloudPass, setSparkStatusMsg });
+  mountVoolMigrateUi({ api, copyTextSafe, openSettings: () => { state.activeSettingsTab = 'model'; setActiveView('settings'); applySettingsTabUi(); }, onApplied: (r) => { if (r?.secrets_status) { state.secretsStatus = r.secrets_status; updateSecretsStatusUi(); } if (r?.settings) state.settings = r.settings; loadExtensionsPanel().catch(() => {}); } });
   window.addEventListener('focus', () => {
     if (activeProvider() === 'vool_cloud' || state.voolCloudConfigured) refreshVoolCloudFuelStatus().catch(() => {});
   });
