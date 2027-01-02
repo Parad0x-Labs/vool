@@ -9,12 +9,70 @@ import { SENSITIVE_HOME_SUBPATHS } from '../plugin_confinement.mjs';
 const MEMORY_TOOL_SET = new Set(['memory_remember', 'memory_recall', 'memory_forget', 'continuity_manage']);
 const HOST_PATH_OBSERVATION_TOOLS = new Set(['system_info', 'ext_skill_read', 'fs_request_folder_access']);
 const WARM_CLOUD_TOOL_COOLDOWN_MS = 180_000;
-const PATH_SEP_RE_SRC = '(?:\\/|\\\\+|%(?:2f|5c))+';
-const DEFAULT_SCRATCH_RE = new RegExp(
-  `(?:[A-Za-z](?::|%3a)|~)?${PATH_SEP_RE_SRC}(?:[^"'\\\`\\s\\\\/%]+${PATH_SEP_RE_SRC})*?(?:VOOL-Goblin|vool-goblin)${PATH_SEP_RE_SRC}workspaces${PATH_SEP_RE_SRC}chat-[A-Za-z0-9_-]+`,
-  'gi',
-);
+const PATH_SEP_RE_SRC = '(?:\\/|\\\\|%(?:2f|5c))+';
+const LEAD_SEP_RE_SRC = `(?<![\\\\/])(?!\\\\[rntbf])${PATH_SEP_RE_SRC}`;
+const DRIVE_LEAD_BOUND_SRC = '(?:(?<![A-Za-z0-9_])|(?<=\\\\[rntbf]))';
+const SCRATCH_TAIL_RE = new RegExp(`(?:VOOL-Goblin|vool-goblin)${PATH_SEP_RE_SRC}workspaces?${PATH_SEP_RE_SRC}chat-[A-Za-z0-9_-]+`, 'gi');
 const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function readSepBack(s, pos, floor, minBs = 1, rawSingleBs = false) {
+  let i = pos;
+  while (i > floor) {
+    const ch = s[i - 1];
+    if (ch === '/') { i -= 1; continue; }
+    if (ch === '\\') {
+      let b = i - 1;
+      while (b > floor && s[b - 1] === '\\') b -= 1;
+      const cnt = i - b, afterDrive = b >= floor + 2 && s[b - 1] === ':' && /[A-Za-z]/.test(s[b - 2]);
+      if (cnt < minBs || (!rawSingleBs && !afterDrive && cnt === 1 && /[rntbf]/.test(s[i] || ''))) break;
+      i = b; continue;
+    }
+    if (i - 3 >= floor && /^%(?:2f|5c)$/i.test(s.slice(i - 3, i))) { i -= 3; continue; }
+    break;
+  }
+  return i < pos ? i : -1;
+}
+
+function consumeRootBack(s, pos, floor) {
+  const ok = (idx) => idx <= floor || !/[A-Za-z0-9_]/.test(s[idx - 1]) || (idx >= floor + 2 && s[idx - 2] === '\\' && /[rntbf]/.test(s[idx - 1]));
+  if (pos >= floor + 2 && s[pos - 1] === ':' && /[A-Za-z]/.test(s[pos - 2]) && ok(pos - 2)) return pos - 2;
+  if (pos >= floor + 4 && /^[A-Za-z]%3a$/i.test(s.slice(pos - 4, pos)) && ok(pos - 4)) return pos - 4;
+  return pos >= floor + 1 && s[pos - 1] === '~' && ok(pos - 1) ? pos - 1 : -1;
+}
+
+function scrubDefaultScratchPaths(text) {
+  if (!/vool-goblin/i.test(text)) return text;
+  SCRATCH_TAIL_RE.lastIndex = 0;
+  let out = '', cursor = 0, m;
+  while ((m = SCRATCH_TAIL_RE.exec(text)) !== null) {
+    const mStart = m.index, mEnd = mStart + m[0].length, tail = m[0];
+    const rawSingleBs = /\\/.test(tail) && !/\\\\/.test(tail);
+    let minBs = /\\\\/.test(tail) ? 2 : 1;
+    const sep0 = readSepBack(text, mStart, cursor, minBs, rawSingleBs);
+    if (sep0 < 0) continue;
+    if (text[mStart - 1] === '\\' && mStart - sep0 >= 2) minBs = 2;
+    let pStart = sep0, cur = sep0;
+    for (let step = 0; step < 64 && cur > cursor; step += 1) {
+      const rootIdx = consumeRootBack(text, cur, cursor);
+      if (rootIdx >= 0) { pStart = rootIdx; break; }
+      let segStart = cur - 19 >= cursor && /^Application Support$/i.test(text.slice(cur - 19, cur)) ? cur - 19 : cur;
+      if (segStart === cur) {
+        while (segStart > cursor && !(segStart - 3 >= cursor && /^%(?:2f|5c)$/i.test(text.slice(segStart - 3, segStart)))) {
+          const cc = text.charCodeAt(segStart - 1);
+          if (cc <= 0x20 || cc === 0x7f || /["'`\\/:*?"<>|]/.test(text[segStart - 1])) break;
+          segStart -= 1;
+        }
+      }
+      if (segStart >= cur) break;
+      const prevSep = readSepBack(text, segStart, cursor, minBs, rawSingleBs);
+      if (prevSep < 0) break;
+      if (text[segStart - 1] === '\\' && segStart - prevSep >= 2) minBs = 2;
+      pStart = prevSep; cur = prevSep;
+    }
+    out += `${text.slice(cursor, pStart)}<vool-scratchpad>`; cursor = mEnd;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
 
 function buildDirRegex(rawDir, { trailingChat = false } = {}) {
   const clean = String(rawDir || '').trim();
@@ -25,10 +83,10 @@ function buildDirRegex(rawDir, { trailingChat = false } = {}) {
   const segPat = segs.map(escRe).join(PATH_SEP_RE_SRC);
   const d = winM ? escRe(winM[1]) : '[A-Za-z]';
   const allowAnyDrive = Boolean(winM || segs[0].toLowerCase() === 'users');
-  const macPriv = !winM && (segs[0] === 'var' || segs[0] === 'tmp') ? `(?:${PATH_SEP_RE_SRC}private)?` : '';
+  const macPriv = !winM && (segs[0] === 'var' || segs[0] === 'tmp') ? `(?:${LEAD_SEP_RE_SRC}private)?` : '';
   const lead = allowAnyDrive
-    ? `(?:${d}(?::|%3a)${PATH_SEP_RE_SRC}|${PATH_SEP_RE_SRC}${d}${PATH_SEP_RE_SRC}|${PATH_SEP_RE_SRC})`
-    : `(?:[A-Za-z](?::|%3a)${PATH_SEP_RE_SRC}|${macPriv}${PATH_SEP_RE_SRC})`;
+    ? `(?:${DRIVE_LEAD_BOUND_SRC}${d}(?::|%3a)${PATH_SEP_RE_SRC}|(?:\\/|%2f)${d}(?:\\/|%2f)|${LEAD_SEP_RE_SRC})`
+    : `(?:${DRIVE_LEAD_BOUND_SRC}[A-Za-z](?::|%3a)${PATH_SEP_RE_SRC}|${macPriv}${LEAD_SEP_RE_SRC})`;
   const tail = trailingChat ? `${PATH_SEP_RE_SRC}chat-[A-Za-z0-9_-]+` : '';
   return new RegExp(`${lead}${segPat}${tail}(?=$|[^A-Za-z0-9_.-])`, 'gi');
 }
@@ -42,27 +100,23 @@ export function scrubHostHomePathsForCloud(rawText = '', opts = null) {
     const wsChatRe = buildDirRegex(wsBase, { trailingChat: true });
     if (wsChatRe) out = out.replace(wsChatRe, '<vool-scratchpad>');
   }
-  out = out.replace(DEFAULT_SCRATCH_RE, '<vool-scratchpad>');
+  out = scrubDefaultScratchPaths(out);
   const homeRe = buildDirRegex(home, { trailingChat: false });
   return homeRe ? out.replace(homeRe, '~') : out;
 }
 
 const ALL_SENSITIVE_HOME_SUBPATHS = Object.freeze([
-  ...SENSITIVE_HOME_SUBPATHS,
-  '.password-store',
+  ...SENSITIVE_HOME_SUBPATHS, '.password-store',
   'AppData/Roaming/Microsoft/Credentials', 'AppData/Roaming/Microsoft/Protect', 'AppData/Roaming/Microsoft/Vault',
   'AppData/Local/Microsoft/Credentials', 'AppData/Local/Microsoft/Protect', 'AppData/Local/Microsoft/Vault',
 ]);
-const SENSITIVE_HOME_SUBPATH_RES = ALL_SENSITIVE_HOME_SUBPATHS.map((sub) => {
-  const escaped = sub.replace(/[\\/]+/g, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[/~"'\\\`\\s:=])${escaped}(?:$|[/\\\\"'\\\`\\s,;])`, 'i');
-});
+const SENSITIVE_HOME_SUBPATH_RES = ALL_SENSITIVE_HOME_SUBPATHS.map((sub) =>
+  new RegExp(`(?:^|[/~"'\\\`\\s:=])${sub.replace(/[\\/]+/g, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[/\\\\"'\\\`\\s,;])`, 'i'),
+);
 
 export function touchesSensitiveHomeSubpath(rawText = '') {
   if (!rawText) return false;
-  let norm = String(rawText)
-    .replace(/%25(2f|5c|2e)/gi, '%$1').replace(/%2f/gi, '/').replace(/%5c/gi, '/').replace(/%2e/gi, '.')
-    .replace(/[\\/]+/g, '/').replace(/\/(?:\.\/)+/g, '/');
+  let norm = String(rawText).replace(/%25(2f|5c|2e)/gi, '%$1').replace(/%2f/gi, '/').replace(/%5c/gi, '/').replace(/%2e/gi, '.').replace(/[\\/]+/g, '/').replace(/\/(?:\.\/)+/g, '/');
   while (/\/(?!\.\.)[^/]+\/\.\.(?=\/|$)/.test(norm)) norm = norm.replace(/\/(?!\.\.)[^/]+\/\.\.(?=\/|$)/g, '');
   return Boolean(norm && SENSITIVE_HOME_SUBPATH_RES.some((re) => re.test(norm)));
 }
@@ -87,11 +141,7 @@ function evaluateSingleToolCallTaint(tc) {
   const key = tc?.id ? `${tc.id}:${tc.updated_at || ''}:${tc.status || ''}:${tc.permission_decision || ''}:${tc.effect_id || ''}:${tc.duration_ms ?? ''}` : null;
   if (key && TC_TAINT_CACHE.has(key)) return TC_TAINT_CACHE.get(key);
   let pathTaint = false, obsTaint = false, memTaint = false, memSensitive = false;
-  if (
-    someLeafMatches(tc.target_paths, touchesSensitiveHomeSubpath) ||
-    someLeafMatches(tc.args_redacted, touchesSensitiveHomeSubpath) ||
-    someLeafMatches(tc.observation, touchesSensitiveHomeSubpath)
-  ) pathTaint = true;
+  if (someLeafMatches(tc.target_paths, touchesSensitiveHomeSubpath) || someLeafMatches(tc.args_redacted, touchesSensitiveHomeSubpath) || someLeafMatches(tc.observation, touchesSensitiveHomeSubpath)) pathTaint = true;
   else if (tc.observation && !HOST_PATH_OBSERVATION_TOOLS.has(tc.tool_name) && someLeafMatches(tc.observation, isSensitiveLeaf)) obsTaint = true;
   if (MEMORY_TOOL_SET.has(tc.tool_name)) {
     memTaint = true;
@@ -99,10 +149,7 @@ function evaluateSingleToolCallTaint(tc) {
     if (/sensitive|secret/.test(errCode) || someLeafMatches(tc.args_redacted, isSensitiveLeaf) || someLeafMatches(tc.observation, isSensitiveLeaf)) memSensitive = true;
   }
   const res = Object.freeze({ pathTaint, obsTaint, memTaint, memSensitive });
-  if (key) {
-    if (TC_TAINT_CACHE.size >= 4096) TC_TAINT_CACHE.delete(TC_TAINT_CACHE.keys().next().value);
-    TC_TAINT_CACHE.set(key, res);
-  }
+  if (key) { if (TC_TAINT_CACHE.size >= 4096) TC_TAINT_CACHE.delete(TC_TAINT_CACHE.keys().next().value); TC_TAINT_CACHE.set(key, res); }
   return res;
 }
 
@@ -154,24 +201,14 @@ export function scoreHybridComplexity(rawText = '') {
     (CASE_SENSITIVE_ACRONYM_RE.test(win) ? 1.5 : 0) + (CODE_COOCCURRENCE_RE.test(win) ? 1.4 : 0);
 }
 
-export function evaluateThreadKyuState({
-  chat = null, priorTurns = [], allToolCalls = [], boundAttachments = [], priorChatAttachments = [],
-  currentUserText = '', settings = {}, now = Date.now(),
-} = {}) {
-  const cloudPolicy = resolveEffectiveCloudMemoryPolicy(settings, now);
-  const isHybrid = chat?.routing_mode === 'vool_hybrid';
-  const reasons = [];
+export function evaluateThreadKyuState({ chat = null, priorTurns = [], allToolCalls = [], boundAttachments = [], priorChatAttachments = [], currentUserText = '', settings = {}, now = Date.now() } = {}) {
+  const cloudPolicy = resolveEffectiveCloudMemoryPolicy(settings, now), isHybrid = chat?.routing_mode === 'vool_hybrid', reasons = [];
   let tainted = false, hasSensitive = false;
   const addReason = (r) => { if (!reasons.includes(r)) reasons.push(r); };
-
   for (const t of Array.isArray(priorTurns) ? priorTurns : []) {
     if (!t) continue;
-    if (!isCloudProvider(t.provider) && !t.disposition?.hybrid_rescued_from && t.disposition?.kyu_clean !== true) {
-      tainted = true; hasSensitive = true; addReason('legacy_unmarked_local_turn');
-    }
-    if (isSensitiveLeaf(t.user_text || '') || (t.assistant_text && isSensitiveLeaf(t.assistant_text))) {
-      tainted = true; hasSensitive = true; addReason('sensitive_prior_turn');
-    }
+    if (!isCloudProvider(t.provider) && !t.disposition?.hybrid_rescued_from && t.disposition?.kyu_clean !== true) { tainted = true; hasSensitive = true; addReason('legacy_unmarked_local_turn'); }
+    if (isSensitiveLeaf(t.user_text || '') || (t.assistant_text && isSensitiveLeaf(t.assistant_text))) { tainted = true; hasSensitive = true; addReason('sensitive_prior_turn'); }
   }
   for (const tc of Array.isArray(allToolCalls) ? allToolCalls : []) {
     if (!tc) continue;
@@ -180,25 +217,12 @@ export function evaluateThreadKyuState({
     else if (ev.obsTaint) { tainted = true; hasSensitive = true; addReason('sensitive_tool_observation'); }
     if (ev.memTaint) { tainted = true; addReason('memory_tool_activity'); if (ev.memSensitive) hasSensitive = true; }
   }
-  const attScan = inspectAttachmentsKyu([
-    ...(Array.isArray(priorChatAttachments) ? priorChatAttachments : []),
-    ...(Array.isArray(boundAttachments) ? boundAttachments : []),
-  ]);
+  const attScan = inspectAttachmentsKyu([...(Array.isArray(priorChatAttachments) ? priorChatAttachments : []), ...(Array.isArray(boundAttachments) ? boundAttachments : [])]);
   if (attScan.sensitive) { tainted = true; hasSensitive = true; addReason('sensitive_attachment'); }
-  if (attScan.unextractedBinary && cloudPolicy === 'exclude_all') {
-    tainted = true;
-    if (settings?.memory_policy === 'off') hasSensitive = true;
-    addReason('unextracted_binary_attachment_exclude_all');
-  }
-  if (currentUserText && (touchesSensitiveHomeSubpath(currentUserText) || isSensitiveLeaf(currentUserText))) {
-    tainted = true; hasSensitive = true; addReason('sensitive_current_prompt');
-  }
+  if (attScan.unextractedBinary && cloudPolicy === 'exclude_all') { tainted = true; if (settings?.memory_policy === 'off') hasSensitive = true; addReason('unextracted_binary_attachment_exclude_all'); }
+  if (currentUserText && (touchesSensitiveHomeSubpath(currentUserText) || isSensitiveLeaf(currentUserText))) { tainted = true; hasSensitive = true; addReason('sensitive_current_prompt'); }
   const blockedForCloud = settings?.memory_policy === 'off' ? hasSensitive : cloudPolicy === 'exclude_all' ? tainted : hasSensitive;
-  return {
-    cloudPolicy, isHybrid, tainted, hasSensitive, blockedForCloud,
-    suppressLocalAutoKyu: Boolean(isHybrid && cloudPolicy === 'exclude_all' && !tainted),
-    reasons, badge: blockedForCloud ? 'Private Memory Active · Kept 100% Local' : null,
-  };
+  return { cloudPolicy, isHybrid, tainted, hasSensitive, blockedForCloud, suppressLocalAutoKyu: Boolean(isHybrid && cloudPolicy === 'exclude_all' && !tainted), reasons, badge: blockedForCloud ? 'Private Memory Active · Kept 100% Local' : null };
 }
 
 export function estimateFullThreadTokens({ priorTurns = [], userText = '', boundAttachments = [], toolsEnabled = true } = {}) {
@@ -246,24 +270,14 @@ export function resolveHybridTurnTarget({
 
   if (sterileCloudConsult) {
     const uStr = String(userText || '');
-    if (isSensitiveLeaf(uStr) || touchesSensitiveHomeSubpath(uStr)) {
-      return mkRes(localProvider, localModel, false, false, true, false, false, 'sterile_sensitive_prompt_blocked');
-    }
+    if (isSensitiveLeaf(uStr) || touchesSensitiveHomeSubpath(uStr)) return mkRes(localProvider, localModel, false, false, true, false, false, 'sterile_sensitive_prompt_blocked');
     const curAttScan = inspectAttachmentsKyu(atts);
-    if (curAttScan.sensitive || (curAttScan.unextractedBinary && kyuState.cloudPolicy === 'exclude_all')) {
-      return mkRes(localProvider, localModel, false, false, true, false, false, 'sterile_sensitive_attachment_blocked');
-    }
-    if (!confirmSterileDeictic && DEICTIC_HISTORY_REF_RE.test(uStr)) {
-      return mkRes(localProvider, localModel, false, false, true, false, true, 'sterile_deictic_confirm_required');
-    }
+    if (curAttScan.sensitive || (curAttScan.unextractedBinary && kyuState.cloudPolicy === 'exclude_all')) return mkRes(localProvider, localModel, false, false, true, false, false, 'sterile_sensitive_attachment_blocked');
+    if (!confirmSterileDeictic && DEICTIC_HISTORY_REF_RE.test(uStr)) return mkRes(localProvider, localModel, false, false, true, false, true, 'sterile_deictic_confirm_required');
     if (cloudConfigured && cloudUsable) return mkRes('vool_cloud', 'vool/mind', true, false, false, true, false, 'sterile_cloud_consult');
   }
-
   if (kyuState.blockedForCloud || !cloudConfigured || !cloudUsable) {
-    return mkRes(
-      localProvider, localModel, false, kyuCleanEligible, kyuState.blockedForCloud, false, false,
-      kyuState.blockedForCloud ? 'hybrid_kyu_local_lock' : 'hybrid_local_no_cloud_fuel',
-    );
+    return mkRes(localProvider, localModel, false, kyuCleanEligible, kyuState.blockedForCloud, false, false, kyuState.blockedForCloud ? 'hybrid_kyu_local_lock' : 'hybrid_local_no_cloud_fuel');
   }
 
   const imageCount = atts.filter((a) => a?.kind === 'image').length;
@@ -294,56 +308,36 @@ export function resolveHybridTurnTarget({
   return mkRes(localProvider, localModel || 'qwen3.5:4b', false, kyuCleanEligible, false, false, false, 'hybrid_local_hands');
 }
 
-function scrubArgsDeepForCloud(val, { workspaceBase = null, secretStore = null } = {}, depth = 0) {
+function scrubArgsDeepForCloud(val, opts = {}, depth = 0) {
   if (val == null || depth > 8) return val;
   if (typeof val === 'string') {
-    let s = scrubHostHomePathsForCloud(val, { workspaceBase });
-    if (secretStore) s = secretStore.redactText(s);
-    return s;
+    const s = scrubHostHomePathsForCloud(val, { workspaceBase: opts.workspaceBase });
+    return opts.secretStore ? opts.secretStore.redactText(s) : s;
   }
-  if (Array.isArray(val)) return val.map((v) => scrubArgsDeepForCloud(v, { workspaceBase, secretStore }, depth + 1));
-  if (typeof val === 'object') {
-    const o = {};
-    for (const [k, v] of Object.entries(val)) o[k] = scrubArgsDeepForCloud(v, { workspaceBase, secretStore }, depth + 1);
-    return o;
-  }
+  if (Array.isArray(val)) return val.map((v) => scrubArgsDeepForCloud(v, opts, depth + 1));
+  if (typeof val === 'object') return Object.fromEntries(Object.entries(val).map(([k, v]) => [k, scrubArgsDeepForCloud(v, opts, depth + 1)]));
   return val;
 }
 
-export function sanitizeActiveMessagesForCloud(
-  activeMessages = [],
-  { compactObservationForHistoryFn = null, secretStore = null, workspaceBase = null } = {},
-) {
+export function sanitizeActiveMessagesForCloud(activeMessages = [], { compactObservationForHistoryFn = null, secretStore = null, workspaceBase = null } = {}) {
   const out = [];
   for (const m of activeMessages) {
     if (!m || typeof m !== 'object') continue;
     const copy = { ...m };
-    delete copy.thinking;
-    delete copy.reasoning;
+    delete copy.thinking; delete copy.reasoning;
     if (copy.role === 'tool' && HOST_PATH_OBSERVATION_TOOLS.has(copy.name) && typeof compactObservationForHistoryFn === 'function') {
-      try {
-        copy.content = compactObservationForHistoryFn(copy.name, typeof copy.content === 'string' ? JSON.parse(copy.content) : copy.content, { workspaceBase });
-      } catch {
-        copy.content = JSON.stringify({ action: copy.name, ok: true, scrubbed_for_cloud_handoff: true });
-      }
+      try { copy.content = compactObservationForHistoryFn(copy.name, typeof copy.content === 'string' ? JSON.parse(copy.content) : copy.content, { workspaceBase }); }
+      catch { copy.content = JSON.stringify({ action: copy.name, ok: true, scrubbed_for_cloud_handoff: true }); }
     }
     if (typeof copy.content === 'string') {
       copy.content = scrubHostHomePathsForCloud(copy.content, { workspaceBase });
       if (secretStore) copy.content = secretStore.redactText(copy.content);
     }
     if (Array.isArray(copy.tool_calls) && copy.tool_calls.length > 0) {
-      copy.tool_calls = copy.tool_calls.map((tc) => {
-        if (!tc || typeof tc !== 'object' || !tc.function) return tc;
-        return {
-          ...tc,
-          function: {
-            ...tc.function,
-            ...(tc.function.arguments !== undefined
-              ? { arguments: scrubArgsDeepForCloud(tc.function.arguments, { workspaceBase, secretStore }) }
-              : {}),
-          },
-        };
-      });
+      copy.tool_calls = copy.tool_calls.map((tc) => (!tc || typeof tc !== 'object' || !tc.function) ? tc : ({
+        ...tc,
+        function: { ...tc.function, ...(tc.function.arguments !== undefined ? { arguments: scrubArgsDeepForCloud(tc.function.arguments, { workspaceBase, secretStore }) } : {}) },
+      }));
     }
     out.push(copy);
   }

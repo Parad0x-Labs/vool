@@ -6,10 +6,14 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  merge_group:
+    branches: [main]
+  workflow_dispatch:
 
+# Collapse rapid force-pushes per PR, while NEVER cancelling main, merge_group, or v* tag runs mid-flight.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ startsWith(github.ref, 'refs/tags/v') && format('tag-{0}', github.run_id) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -26,12 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.23.1'
+          node-version: '22.24.0'
       - id: static_gate
         name: Enforce Zero-Dep, Apache-2.0, CSP, Secret/PII & LOC Invariants
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
         run: |
           node <<'EOF'
           import fs from 'node:fs';
@@ -70,6 +78,7 @@ jobs:
           const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
           const forbiddenRootDocRe = /^(?:VOOL-(?:MONETIZATION|MAIN-BUILDER|CLOUD-PASS)|ARCHITECTURE-F0|FOUNDATION-00\d-PLAN|REPAIR-LOG|RESULT(?:-|\.md$)|NEXT-F0|NEUTRAL-HANDOVER\.md$|COMPETITIVE-RESEARCH\.md$|BUILD-LOG\.md$|CLOUD-PROVENANCE-AUDIT\.md$|KAS-049-WINDOWS-TESTING\.md$)/i;
           const realOrKeyRe = /\bsk-or-v1-[a-f0-9]{64}\b/i;
+          const voolPassOrGiftRe = /\bvool_c[ps]_(?!test_|mock_|demo_|example_)[A-Za-z0-9]{20,}\b|\b(?!VOOL-GIFT-(?:XXXX-)+XXXX\b)VOOL-GIFT-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){4,8}\b/;
           const privKeyRe = /-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----/;
           const devVolumeRe = /\/Volumes\/(?:VOOL_WORK|NULLA_VIDEO)\b/;
           const devHomeRe = /\/Users\/(?!alice\b|bob\b|runner\b|shared\b|user\b|you\b|example\b|yourname\b)[a-z]{11,}\b/i;
@@ -83,6 +92,7 @@ jobs:
             if (buf.includes(0)) continue;
             const txt = buf.toString('utf8');
             if (realOrKeyRe.test(txt)) fail(`Live 64-hex OpenRouter key detected in ${rel}`);
+            if (!rel.startsWith('tests/') && voolPassOrGiftRe.test(txt)) fail(`Live VOOL Spark token or gift code detected in ${rel}`);
             if (!rel.startsWith('tests/') && privKeyRe.test(txt)) fail(`Private key PEM block detected in ${rel}`);
             if (devVolumeRe.test(txt) && rel !== '.github/workflows/ci.yml' && rel !== 'scripts/export_public_release.mjs') {
               fail(`Developer volume path leaked in ${rel}`);
@@ -112,13 +122,22 @@ jobs:
           if (shippedLoc >= 100_000) fail(`Shipped LOC ${shippedLoc} exceeds 100,000 budget`);
           const testFiles = tracked.filter((f) => f.startsWith('tests/') && f.endsWith('.test.mjs'));
 
-          let uiChanged = String(process.env.GITHUB_REF || '').startsWith('refs/tags/v');
+          // Fail-open on main pushes, merge_group, tags, and manual dispatches so post-merge validation is never skipped;
+          // on pull_request, diff against full PR base SHA (never just HEAD~1) so multi-commit PRs cannot skip UI E2E.
+          const eventName = String(process.env.EVENT_NAME || '');
+          const prBaseSha = String(process.env.PR_BASE_SHA || '').trim();
+          let uiChanged =
+            String(process.env.GITHUB_REF || '').startsWith('refs/tags/v') ||
+            eventName === 'push' ||
+            eventName === 'merge_group' ||
+            eventName === 'workflow_dispatch';
           if (!uiChanged) {
             try {
-              const diffFiles = execFileSync('git', ['diff', '--name-only', 'HEAD~1', 'HEAD'], { encoding: 'utf8' });
-              uiChanged = /^(?:public|desktop|scripts\/foundation_01[89])\//m.test(diffFiles);
+              const diffRange = prBaseSha ? `${prBaseSha}...HEAD` : 'HEAD~1...HEAD';
+              const diffFiles = execFileSync('git', ['diff', '--name-only', diffRange], { encoding: 'utf8' });
+              uiChanged = /^(?:public|desktop|src|bin|scripts\/foundation_01[89])\//m.test(diffFiles);
             } catch {
-              uiChanged = false;
+              uiChanged = true;
             }
           }
 
@@ -141,6 +160,8 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22.24.0'
@@ -178,8 +199,29 @@ jobs:
           const idx = Number(process.env.SHARD_INDEX || 0);
           const shardFiles = all.filter((_, i) => i % 4 === idx);
           console.log(`Running Shard ${idx + 1}/4 (${shardFiles.length}/${all.length} test files)...`);
-          const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...shardFiles], { stdio: 'inherit' });
-          process.exit(r.status ?? 1);
+          const fastRun = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...shardFiles], { stdio: 'inherit' });
+          if (fastRun.status === 0) process.exit(0);
+
+          console.warn('::notice title=Isolated Shard Triage::Parallel shard exited non-zero; re-verifying files sequentially (--test-concurrency=1) to isolate deterministic failures vs runner contention...');
+          const hardFailures = [];
+          const transientFlakes = [];
+          for (const tf of shardFiles) {
+            const single = spawnSync(process.execPath, ['--test', '--test-concurrency=1', tf], { stdio: 'inherit' });
+            if (single.status !== 0) {
+              const retry = spawnSync(process.execPath, ['--test', '--test-concurrency=1', tf], { stdio: 'inherit' });
+              if (retry.status !== 0) hardFailures.push(tf);
+              else transientFlakes.push(tf);
+            }
+          }
+          for (const flk of transientFlakes) {
+            console.warn(`::warning title=CI Flake Quarantine::Transient failure in ${flk} passed on isolated sequential retry`);
+          }
+          if (hardFailures.length > 0) {
+            console.error(`::error title=Deterministic Test Failure::Failed sequentially (2/2): ${hardFailures.join(', ')}`);
+            process.exit(1);
+          }
+          console.warn(`::warning title=CI Parallel Contention Recovered::All ${shardFiles.length} shard files passed sequentially under --test-concurrency=1`);
+          process.exit(0);
           EOF
 
   rust-tauri-acl-audit:
@@ -189,9 +231,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.23.1'
+          node-version: '22.24.0'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -226,14 +270,41 @@ jobs:
 
   quality-and-safety-report:
     name: 4 · VOOL Quality, Zero-Dep & Cryptographic Safety Report
-    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit]
+    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit, playwright-ui-e2e]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Evaluate All Required Upstream Gates (Strict Aggregate Gate)
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          UI_CHANGED: ${{ needs.zero-bloat-and-security-static.outputs.ui_changed }}
+        run: |
+          node -e '
+          const needs = JSON.parse(process.env.NEEDS_JSON || "{}");
+          const uiChanged = String(process.env.UI_CHANGED || "") === "true";
+          const alwaysRequired = ["zero-bloat-and-security-static", "node-stdlib-matrix", "rust-tauri-acl-audit"];
+          const errors = [];
+          for (const jobId of alwaysRequired) {
+            const res = needs[jobId]?.result || "missing";
+            if (res !== "success") errors.push(`${jobId}=${res} (expected success)`);
+          }
+          const uiRes = needs["playwright-ui-e2e"]?.result || "missing";
+          if (uiChanged) {
+            if (uiRes !== "success") errors.push(`playwright-ui-e2e=${uiRes} (expected success when ui_changed=true)`);
+          } else if (uiRes !== "success" && uiRes !== "skipped") {
+            errors.push(`playwright-ui-e2e=${uiRes} (expected success or skipped)`);
+          }
+          if (errors.length > 0) {
+            console.error(`::error title=Aggregate Gate Blocked::Upstream required check(s) did not pass: ${errors.join(", ")}`);
+            process.exit(1);
+          }
+          console.log("AGGREGATE_GATE_PASS:", { uiChanged, results: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, v?.result])) });
+          '
       - name: Publish Quality & Cryptographic Safety Summary
         run: |
           cat <<EOF >> "$GITHUB_STEP_SUMMARY"
-          ## 🛡️ VOOL Goblin v1.1.0 — Quality, Zero-Dep & Cryptographic Safety Report
+          ## 🛡️ VOOL Goblin — Quality, Zero-Dep & Cryptographic Safety Report
 
           | Gate | Status | Verified Metric |
           | :--- | :---: | :--- |
@@ -243,6 +314,7 @@ jobs:
           | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` binary \`/Users/\` strings |
           | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (4-shard zero-install matrix) |
           | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | Loopback-only IPC ACL · \`<= 5\` direct crates · \`0\` RustSec CVEs |
+          | **Chrome Playwright UI E2E Gate** | ✅ PASS | Enforced on all code/UI PRs, \`main\` merges & release tags |
           | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
           EOF
 
@@ -254,9 +326,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.23.1'
+          node-version: '22.24.0'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

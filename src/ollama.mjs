@@ -1,4 +1,11 @@
-import { normalizeReportedUsage, resolveEffectiveContext } from './budget.mjs';
+import { spawn } from 'node:child_process';
+import {
+  estimateMessageTokens,
+  estimateToolSchemaTokens,
+  normalizeReportedUsage,
+  resolveDefaultLocalKeepAlive,
+  resolveEffectiveContext,
+} from './budget.mjs';
 import { APP_VERSION } from './config.mjs';
 import { computeHardwareEnvelope } from './local/compute_envelope.mjs';
 import {
@@ -9,6 +16,13 @@ import {
   normalizeOllamaModelTag,
   probeWindowsFreeCommitBytesAsync,
 } from './local/kv_slot_budget.mjs';
+import {
+  computeLocalKvPrefillTelemetry,
+  isPascalOrOlderComputeCap,
+  resolveManagedOllamaKvEnv,
+} from './local/local_kv_telemetry.mjs';
+
+export { computeLocalKvPrefillTelemetry, isPascalOrOlderComputeCap, resolveManagedOllamaKvEnv };
 
 const OLLAMA_UA_HEADERS = Object.freeze({ 'User-Agent': `VOOL/${String(APP_VERSION || '0.40.0').split('-')[0]}` });
 
@@ -181,7 +195,17 @@ function extractContextLength(showData, tagEntry) {
 }
 
 export class OllamaClient {
-  constructor(baseUrl = 'http://127.0.0.1:11434', { freeCommitProbe = null, goblinManagedOllama = false } = {}) {
+  constructor(
+    baseUrl = 'http://127.0.0.1:11434',
+    {
+      freeCommitProbe = null,
+      goblinManagedOllama = false,
+      platform = process.platform,
+      arch = process.arch,
+      baseEnv = process.env,
+      gpuComputeCap = null,
+    } = {},
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.showCache = new Map();
     this.safeNumCtxByModel = new Map();
@@ -189,7 +213,49 @@ export class OllamaClient {
     this.knownModelSizes = new Map();
     this._knownInstalledNames = null;
     this._goblinManagedOllama = Boolean(goblinManagedOllama);
+    this._platform = platform;
+    this._arch = arch;
+    this._baseEnv = baseEnv;
+    this._gpuComputeCap = gpuComputeCap;
     this.freeCommitProbe = typeof freeCommitProbe === 'function' ? freeCommitProbe : null;
+  }
+
+  resolveManagedDaemonEnv({ platform = this._platform, arch = this._arch, baseEnv = this._baseEnv, gpuComputeCap = this._gpuComputeCap } = {}) {
+    return resolveManagedOllamaKvEnv({ platform, arch, baseEnv, gpuComputeCap });
+  }
+
+  hasManagedQ8KvCache(overrides = {}) {
+    const raw = !this._goblinManagedOllama
+      ? (overrides.baseEnv ?? this._baseEnv)?.OLLAMA_KV_CACHE_TYPE
+      : this.resolveManagedDaemonEnv(overrides)?.OLLAMA_KV_CACHE_TYPE;
+    return String(raw || '').trim().toLowerCase() === 'q8_0';
+  }
+
+  spawnManagedDaemon({
+    binaryPath = 'ollama', args = ['serve'], extraEnv = null, cwd = undefined,
+    platform = this._platform, arch = this._arch, baseEnv = this._baseEnv,
+    gpuComputeCap = this._gpuComputeCap, systemRamBytes = undefined, spawnFn = spawn, dryRun = false,
+  } = {}) {
+    const kvEnv = this.resolveManagedDaemonEnv({ platform, arch, baseEnv, gpuComputeCap });
+    const childEnv = {
+      ...kvEnv,
+      ...(!kvEnv.OLLAMA_NUM_PARALLEL ? { OLLAMA_NUM_PARALLEL: '1' } : {}),
+      ...(!kvEnv.OLLAMA_KEEP_ALIVE ? { OLLAMA_KEEP_ALIVE: resolveDefaultLocalKeepAlive({ platform, systemRamBytes }) } : {}),
+      ...(extraEnv && typeof extraEnv === 'object' ? extraEnv : {}),
+    };
+    if (dryRun) return { started: true, dry_run: true, command: binaryPath, args, env: childEnv };
+    try {
+      const child = spawnFn(binaryPath, args, {
+        shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true,
+        ...(cwd ? { cwd } : {}), env: childEnv,
+      });
+      child?.on?.('error', () => {});
+      child?.unref?.();
+      this._goblinManagedOllama = true;
+      return { started: true, dry_run: false, command: binaryPath, args, env: childEnv };
+    } catch (err) {
+      return { started: false, command: binaryPath, args, env: childEnv, error: err?.message || 'spawn_failed' };
+    }
   }
 
   getSafeNumCtxCap(modelName) {
@@ -289,7 +355,7 @@ export class OllamaClient {
         (knownWeights > 0 && knownWeights < 4.3 * 1024 ** 3);
       const reqCommitBytes = estimateRequiredCommitBytes(modelName, knownWeights || null, {
         numCtx: effectiveNumCtx,
-        goblinManagedOllama: this._goblinManagedOllama,
+        goblinManagedOllama: this.hasManagedQ8KvCache(),
       });
       if (shouldCheckCommit && (reqCommitBytes >= 3.8 * 1024 ** 3 || isSmall4bClass)) {
         let alreadyWarm = false;
@@ -501,6 +567,15 @@ export class OllamaClient {
           ? capabilities.includes('embedding') && !capabilities.includes('completion')
           : false;
 
+        const managedEnv = this._goblinManagedOllama ? this.resolveManagedDaemonEnv() : null;
+        const rawUserKv =
+          typeof this._baseEnv?.OLLAMA_KV_CACHE_TYPE === 'string' && this._baseEnv.OLLAMA_KV_CACHE_TYPE.trim()
+            ? this._baseEnv.OLLAMA_KV_CACHE_TYPE.trim().toLowerCase()
+            : null;
+        const kvCacheType = managedEnv?.OLLAMA_KV_CACHE_TYPE
+          ? String(managedEnv.OLLAMA_KV_CACHE_TYPE).trim().toLowerCase()
+          : rawUserKv;
+
         const baseItem = {
           provider: 'ollama',
           name,
@@ -519,6 +594,7 @@ export class OllamaClient {
           metadata_verified: show !== null,
           kv_geometry: extractGgufKvGeometry(show),
           goblin_managed_ollama: Boolean(this._goblinManagedOllama),
+          kv_cache_type: kvCacheType,
           runtime_safe_ctx_cap: this.getSafeNumCtxCap(name),
         };
         return {
@@ -571,8 +647,27 @@ export class OllamaClient {
     }
     const cleanOptions = {};
     for (const [k, v] of Object.entries(options || {})) {
-      if (v !== undefined && v !== null && k !== 'clientResumed' && k !== 'hybridRescue' && k !== 'resumeLane') cleanOptions[k] = v;
+      if (
+        v !== undefined &&
+        v !== null &&
+        k !== 'clientResumed' &&
+        k !== 'hybridRescue' &&
+        k !== 'resumeLane' &&
+        k !== 'estimatedPromptTokens'
+      ) {
+        cleanOptions[k] = v;
+      }
     }
+    const estimatedPromptTokens =
+      typeof options?.estimatedPromptTokens === 'number' &&
+      Number.isFinite(options.estimatedPromptTokens) &&
+      options.estimatedPromptTokens > 0
+        ? Math.round(options.estimatedPromptTokens)
+        : (Array.isArray(normalizedMessages)
+            ? normalizedMessages.reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)
+            : 0) +
+          (Array.isArray(tools) && tools.length > 0 ? estimateToolSchemaTokens(tools) : 0) +
+          16;
     const memoSafeCtx = this.getSafeNumCtxCap(model);
     if (memoSafeCtx && Number(cleanOptions.num_ctx) > memoSafeCtx) {
       cleanOptions.num_ctx = memoSafeCtx;
@@ -603,7 +698,7 @@ export class OllamaClient {
     const curCtx = Number(cleanOptions.num_ctx) || 8192;
     const reqCommitBytes = estimateRequiredCommitBytes(model, knownWeights || null, {
       numCtx: curCtx,
-      goblinManagedOllama: this._goblinManagedOllama,
+      goblinManagedOllama: this.hasManagedQ8KvCache(),
     });
     if (shouldCheckCommit && (reqCommitBytes >= 4.2 * 1024 ** 3 || isSmall4bClass)) {
       let alreadyWarm = false;
@@ -653,7 +748,8 @@ export class OllamaClient {
       });
     } catch (err) {
       if (err?.name === 'AbortError' || signal?.aborted) {
-        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), usage: emptyUsage() };
+        const usage = emptyUsage(estimatedPromptTokens);
+        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), local_kv_telemetry: usage.local_kv_telemetry, usage };
       }
       if (typeof this.autoStartEngineFn === 'function') {
         const woke = await this.autoStartEngineFn({ signal }).catch(() => false);
@@ -685,7 +781,8 @@ export class OllamaClient {
       if (isOomOrLoad500) {
         for (const nextCtx of [8192, 4096].filter((c) => c < initialCtx)) {
           if (signal?.aborted) {
-            return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: emptyUsage() };
+            const usage = emptyUsage(estimatedPromptTokens);
+            return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, local_kv_telemetry: usage.local_kv_telemetry, usage };
           }
           body.options = { ...body.options, num_ctx: nextCtx };
           try {
@@ -803,7 +900,8 @@ export class OllamaClient {
           if (onDelta) onDelta({ type: 'content', text: flushed.visible });
         }
         try { await reader.cancel(); } catch {}
-        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: extractUsage(finalChunk) };
+        const usage = extractUsage(finalChunk, estimatedPromptTokens);
+        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, local_kv_telemetry: usage.local_kv_telemetry, usage };
       }
       throw err;
     }
@@ -834,6 +932,7 @@ export class OllamaClient {
       } catch {}
     }
 
+    const usage = extractUsage(finalChunk, estimatedPromptTokens);
     return {
       aborted: false, contentText, thinkingText, toolCalls, reportedModel,
       doneReason: doneReason || (finalChunk ? 'stop' : 'unexpected_eof'),
@@ -841,16 +940,18 @@ export class OllamaClient {
       ttftMs, wallMs: Math.round(performance.now() - startedAt),
       effectiveNumCtx: body.options?.num_ctx ?? null,
       cacheStrategy: 'ollama_native_prefix_kv',
-      usage: extractUsage(finalChunk),
+      local_kv_telemetry: usage.local_kv_telemetry,
+      usage,
     };
   }
 }
 
-function emptyUsage() {
+function emptyUsage(estimatedPromptTokens = null) {
   return {
     prompt_eval_count: null, prompt_eval_cached_count: null, prompt_eval_uncached_count: null,
     cache_write_tokens: null, provider_cost_usd: null, eval_count: null, usage_anomaly: null,
     load_duration_ns: null, prompt_eval_duration_ns: null, eval_duration_ns: null, total_duration_ns: null,
+    local_kv_telemetry: computeLocalKvPrefillTelemetry({ estimatedPromptTokens }),
   };
 }
 
@@ -858,17 +959,23 @@ function numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-function extractUsage(chunk) {
-  if (!chunk || typeof chunk !== 'object') return emptyUsage();
+function extractUsage(chunk, estimatedPromptTokens = null) {
+  if (!chunk || typeof chunk !== 'object') return emptyUsage(estimatedPromptTokens);
   const norm = normalizeReportedUsage({
     promptTokens: chunk.prompt_eval_count, cachedTokens: chunk.prompt_eval_cached_count,
     cacheWriteTokens: null, providerCostUsd: null, evalTokens: chunk.eval_count,
   });
+  const loadDurationNs = numOrNull(chunk.load_duration), promptEvalDurationNs = numOrNull(chunk.prompt_eval_duration);
+  const evalDurationNs = numOrNull(chunk.eval_duration), totalDurationNs = numOrNull(chunk.total_duration);
   return {
     prompt_eval_count: norm.prompt_eval_count, prompt_eval_cached_count: norm.prompt_eval_cached_count,
     prompt_eval_uncached_count: norm.prompt_eval_uncached_count, cache_write_tokens: null, provider_cost_usd: null,
     eval_count: norm.eval_count, usage_anomaly: norm.usage_anomaly,
-    load_duration_ns: numOrNull(chunk.load_duration), prompt_eval_duration_ns: numOrNull(chunk.prompt_eval_duration),
-    eval_duration_ns: numOrNull(chunk.eval_duration), total_duration_ns: numOrNull(chunk.total_duration),
+    load_duration_ns: loadDurationNs, prompt_eval_duration_ns: promptEvalDurationNs,
+    eval_duration_ns: evalDurationNs, total_duration_ns: totalDurationNs,
+    local_kv_telemetry: computeLocalKvPrefillTelemetry({
+      promptEvalCount: norm.prompt_eval_count, promptEvalDurationNs,
+      evalCount: norm.eval_count, evalDurationNs, estimatedPromptTokens, loadDurationNs,
+    }),
   };
 }

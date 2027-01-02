@@ -663,7 +663,11 @@ test('BUG-DESK-11 + REV-32 + OBS-LOCAL-01: Live HTTP /app.js runtime executes En
     getEl('openrouter-key-input').value = 'or-key-saved-via-enter-keydown';
     const enterEvent = await getEl('openrouter-key-input').dispatchEvent({ type: 'keydown', key: 'Enter' });
     assert.equal(enterEvent.defaultPrevented, true, 'Enter inside #openrouter-key-input must call preventDefault()');
-    for (let i = 0; i < 30 && !secretStore.hasSecret('openrouter_api_key'); i += 1) {
+    for (
+      let i = 0;
+      i < 80 && (!secretStore.hasSecret('openrouter_api_key') || getEl('openrouter-key-input').value !== '');
+      i += 1
+    ) {
       await new Promise((r) => setTimeout(r, 20));
     }
     assert.equal(secretStore.getSecret('openrouter_api_key'), 'or-key-saved-via-enter-keydown');
@@ -675,7 +679,11 @@ test('BUG-DESK-11 + REV-32 + OBS-LOCAL-01: Live HTTP /app.js runtime executes En
     getEl('search-key-input').value = 'exa-key-saved-on-settings-submit';
     const submitEvent = await getEl('settings-form').dispatchEvent({ type: 'submit' });
     assert.equal(submitEvent.defaultPrevented, true);
-    for (let i = 0; i < 30 && !secretStore.hasSecret('exa_api_key'); i += 1) {
+    for (
+      let i = 0;
+      i < 80 && (!secretStore.hasSecret('exa_api_key') || getEl('search-key-input').value !== '');
+      i += 1
+    ) {
       await new Promise((r) => setTimeout(r, 20));
     }
     assert.equal(secretStore.getSecret('openrouter_api_key'), 'or-key-saved-via-enter-keydown', 'Whitespace input must not clobber existing key');
