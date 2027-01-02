@@ -14,6 +14,7 @@ import {
   resolveThinkParam,
 } from './budget.mjs';
 import { formatGlobalRulesBlock, newId, normalizeGlobalRules, nowIso } from './db.mjs';
+import { APPEARANCE_SET_SCHEMA, executeAppearanceSetTool } from './tools/appearance_tool_handler.mjs';
 import { collectSystemInfo, detectOsLocalePreferences } from './system_info.mjs';
 import { inspectShellCommand } from './shell.mjs';
 import { fetchPublicUrl, webSearch } from './web.mjs';
@@ -616,24 +617,7 @@ export function buildCompactToolSchemas({
     });
   }
   if (appearanceToolEnabled) {
-    base.push({
-      type: 'function',
-      function: {
-        name: 'appearance_set',
-        description: 'Set cosmetic UI theme/accent/density/font_scale/ui_language/sound_alerts_enabled/reset.',
-        parameters: {
-          type: 'object',
-          properties: {
-            theme: { type: 'string', enum: ['system', 'light', 'dark'] },
-            accent: { type: 'string', enum: ['amber', 'steel', 'emerald', 'violet'] },
-            density: { type: 'string', enum: ['compact', 'comfortable', 'spacious'] },
-            font_scale: { type: 'integer', enum: [95, 100, 110] },
-            ui_language: { type: 'string', enum: ['en', 'es', 'zh', 'pt', 'de', 'fr', 'ja', 'ko'] }, sound_alerts_enabled: { type: 'boolean' },
-            reset: { type: 'boolean' },
-          },
-        },
-      },
-    });
+    base.push(APPEARANCE_SET_SCHEMA);
   }
   return base;
 }
@@ -4072,82 +4056,13 @@ export class ToolExecutor {
             observation: { ok: false, db_modified: false, error_code: 'unknown_tool', error: 'Tool "appearance_set" is not enabled.' },
           });
         }
-        const VALID_THEMES = ['system', 'light', 'dark'];
-        const VALID_ACCENTS = ['amber', 'steel', 'emerald', 'violet'];
-        const VALID_DENSITIES = ['compact', 'comfortable', 'spacious'];
-        const VALID_FONT_SCALES = [95, 100, 110];
-        const VALID_LANGS = ['en', 'es', 'zh', 'pt', 'de', 'fr', 'ja', 'ko'];
-        const ALLOWED_APPEARANCE_KEYS = new Set(['theme', 'accent', 'density', 'font_scale', 'ui_language', 'sound_alerts_enabled', 'reset']);
-        const invalidFields = [];
-        for (const k of Object.keys(args || {})) {
-          if (!ALLOWED_APPEARANCE_KEYS.has(k)) {
-            invalidFields.push({ field: k, value: args[k], reason: 'unsupported_field' });
-          }
-        }
-        if (args.ui_language !== undefined && !VALID_LANGS.includes(String(args.ui_language))) invalidFields.push({ field: 'ui_language', value: args.ui_language, allowed: VALID_LANGS });
-        if (args.sound_alerts_enabled !== undefined && typeof args.sound_alerts_enabled !== 'boolean') invalidFields.push({ field: 'sound_alerts_enabled', value: args.sound_alerts_enabled, allowed: [true, false] });
-        if (!args.reset) {
-          if (args.theme !== undefined && !VALID_THEMES.includes(String(args.theme))) {
-            invalidFields.push({ field: 'theme', value: args.theme, allowed: VALID_THEMES });
-          }
-          if (args.accent !== undefined && !VALID_ACCENTS.includes(String(args.accent))) {
-            invalidFields.push({ field: 'accent', value: args.accent, allowed: VALID_ACCENTS });
-          }
-          if (args.density !== undefined && !VALID_DENSITIES.includes(String(args.density))) {
-            invalidFields.push({ field: 'density', value: args.density, allowed: VALID_DENSITIES });
-          }
-          if (args.font_scale !== undefined) {
-            const fsNum = Number(args.font_scale);
-            if (!Number.isInteger(fsNum) || !VALID_FONT_SCALES.includes(fsNum)) {
-              invalidFields.push({ field: 'font_scale', value: args.font_scale, allowed: VALID_FONT_SCALES });
-            }
-          }
-        }
-        if (invalidFields.length > 0) {
-          const cur = this.db.getSettings();
-          return recordFinished({
-            permissionDecision: 'denied_invalid_appearance',
-            status: 'failed',
-            errorCode: 'invalid_appearance_value',
-            observation: {
-              ok: false,
-              db_modified: false,
-              error_code: 'invalid_appearance_value',
-              error: `Invalid appearance_set parameter(s): ${invalidFields
-                .map((f) => `${f.field}=${JSON.stringify(f.value)}${f.allowed ? ` (allowed: ${f.allowed.join(', ')})` : ''}`)
-                .join('; ')}. Nothing was modified.`,
-              invalid_fields: invalidFields,
-              valid_options: { theme: VALID_THEMES, accent: VALID_ACCENTS, density: VALID_DENSITIES, font_scale: VALID_FONT_SCALES, ui_language: VALID_LANGS, sound_alerts_enabled: [true, false] },
-              current_appearance: { theme: cur.theme, accent: cur.appearance_accent, density: cur.appearance_density, font_scale: cur.appearance_font_scale, ui_language: cur.ui_language, sound_alerts_enabled: cur.sound_alerts_enabled },
-            },
-          });
-        }
-        const before = this.db.getSettings();
-        const extraCosmetic = { ...(args.ui_language !== undefined ? { ui_language: String(args.ui_language) } : {}), ...(args.sound_alerts_enabled !== undefined ? { sound_alerts_enabled: Boolean(args.sound_alerts_enabled) } : {}) };
-        const patch = args.reset
-          ? { theme: 'system', appearance_accent: 'amber', appearance_density: 'comfortable', appearance_font_scale: 100, ...extraCosmetic }
-          : {
-              ...(args.theme !== undefined ? { theme: String(args.theme) } : {}),
-              ...(args.accent !== undefined ? { appearance_accent: String(args.accent) } : {}),
-              ...(args.density !== undefined ? { appearance_density: String(args.density) } : {}),
-              ...(args.font_scale !== undefined ? { appearance_font_scale: Number(args.font_scale) } : {}),
-              ...extraCosmetic,
-            };
-        const changedFields = Object.entries(patch).filter(([k, nextVal]) => before[k] !== nextVal).map(([k]) => k);
-        const updated = changedFields.length > 0 ? this.db.updateSettings(patch) : before;
-        if (changedFields.length > 0) this.onSettingsUpdated?.(updated);
-        return recordFinished({
-          permissionDecision: 'allowed_cosmetic_appearance',
-          status: 'ok',
-          observation: {
-            ok: true,
-            db_modified: changedFields.length > 0,
-            noop: changedFields.length === 0,
-            changed_fields: changedFields,
-            safety_chrome_modifiable: false,
-            applied_appearance: { theme: updated.theme, accent: updated.appearance_accent, density: updated.appearance_density, font_scale: updated.appearance_font_scale, ui_language: updated.ui_language, sound_alerts_enabled: updated.sound_alerts_enabled },
-          },
-        });
+        return recordFinished(
+          executeAppearanceSetTool({
+            args,
+            db: this.db,
+            onSettingsUpdated: (s) => this.onSettingsUpdated?.(s),
+          }),
+        );
       }
       if (toolName === 'ext_skill_save') {
         if (!this.extensionManager || !this.config?.profileDir) {

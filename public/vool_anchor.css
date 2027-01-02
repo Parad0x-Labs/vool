@@ -22,15 +22,15 @@
 }
 .vool-anchor-receipt-pill.is-ok,
 .vool-anchor-verdict-pill.is-ok {
-  color: #16a34a;
-  background: rgba(22, 163, 74, 0.1);
-  border-color: rgba(22, 163, 74, 0.3);
+  color: var(--ok, #16a34a);
+  background: color-mix(in srgb, var(--ok, #16a34a) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ok, #16a34a) 36%, transparent);
 }
 .vool-anchor-receipt-pill.is-warn,
 .vool-anchor-verdict-pill.is-warn {
-  color: #ea580c;
-  background: rgba(234, 88, 12, 0.12);
-  border-color: rgba(234, 88, 12, 0.36);
+  color: var(--warn, #ea580c);
+  background: color-mix(in srgb, var(--warn, #ea580c) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn, #ea580c) 38%, transparent);
 }
 .vool-anchor-verdict-pill.is-neutral {
   color: var(--fg-muted, #94a3b8);
@@ -50,8 +50,8 @@
 }
 .vool-anchor-btn:hover:not(:disabled) {
   color: var(--fg, #e2e8f0);
-  border-color: rgba(209, 109, 51, 0.55);
-  background: rgba(209, 109, 51, 0.08);
+  border-color: color-mix(in srgb, var(--accent, #d16d33) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #d16d33) 10%, transparent);
 }
 .vool-anchor-btn:disabled {
   opacity: 0.6;
@@ -65,7 +65,7 @@
   font-size: 12.5px;
 }
 .vool-anchor-card[data-anchor-verdict="defect_found"] {
-  border-color: rgba(234, 88, 12, 0.42);
+  border-color: color-mix(in srgb, var(--warn, #ea580c) 45%, transparent);
 }
 .vool-anchor-card-head {
   display: flex;

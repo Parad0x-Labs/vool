@@ -498,7 +498,7 @@ export function buildChatMarkdownExport({
           );
         } else {
           const ap = cfg.applied_appearance
-            ? `theme=${cfg.applied_appearance.theme}, accent=${cfg.applied_appearance.accent}, density=${cfg.applied_appearance.density}, font_scale=${cfg.applied_appearance.font_scale}`
+            ? `theme=${cfg.applied_appearance.theme}, accent=${cfg.applied_appearance.accent}${cfg.applied_appearance.custom_colors ? `, custom_colors=${JSON.stringify(cfg.applied_appearance.custom_colors)}` : ''}, density=${cfg.applied_appearance.density}, font_scale=${cfg.applied_appearance.font_scale}`
             : 'applied';
           out.push(`- UI appearance change: ${cfg.tool_name} (${ap})`);
         }

@@ -9,6 +9,7 @@ import { createUpdateNotifierController } from '/vool_update_notifier.js';
 import { initPaneResizers as mountPaneResizers, mountPinShortcutsAndAuditUi, renderCpQrSvg } from '/vool_qr_and_resizers.js';
 import { mountHelpAndBugReportUi } from '/vool_bug_report_ui.js';
 import { buildAnchorTurnBar } from '/vool_anchor_ui.js';
+import { applyCustomPaletteToDocument, createCustomPaletteSettingsController, installSystemThemeMediaListener } from '/vool_custom_palette.js';
 import { adoptServerTurnIdInState, computeTurnDigestFromAppState, createOptimisticTurnRecord, mergeInFlightOptimisticTurns, reconcileTranscriptContainer, removeOptimisticTurnFromState } from '/vool_transcript_reconciler.js';
 let renderActionPinSettingsUi = () => {}, renderShortcutsSettingsUi = () => {};
 import { UI_LANGUAGE_OPTIONS, applyDomTranslations, formatBytes, formatUsdMeter, formatUsdShort, getActiveUiLanguage, getBilingualDetectPrompt, normalizeUiLanguage, t } from '/i18n.js';
@@ -230,7 +231,7 @@ const state = {
   orPickerSearch: '', orPickerOpenGroups: new Set(), orPickerActiveIndex: -1, cmdActiveIndex: 0, explorerFilter: '', settingsFilter: '',
   disclosure: ['everyday', 'detailed', 'forensic'].includes(URL_PARAMS.get('disclosure')) ? URL_PARAMS.get('disclosure') : loadSavedPref(STORAGE_DISCLOSURE_KEY, 'detailed'),
   design: resolveInitialDesign(), inspectedTurnId: null,
-  appearanceOverrides: { theme: ['dark', 'light', 'system'].includes(URL_PARAMS.get('theme')) ? URL_PARAMS.get('theme') : null, accent: ['amber', 'steel', 'emerald', 'violet'].includes(URL_PARAMS.get('accent')) ? URL_PARAMS.get('accent') : null, fontScale: ['95', '100', '110'].includes(URL_PARAMS.get('scale')) ? Number(URL_PARAMS.get('scale')) : null, },
+  appearanceOverrides: { theme: ['dark', 'light', 'system'].includes(URL_PARAMS.get('theme')) ? URL_PARAMS.get('theme') : null, accent: ['amber', 'steel', 'emerald', 'violet', 'baby_pink'].includes(URL_PARAMS.get('accent')) ? URL_PARAMS.get('accent') : null, fontScale: ['95', '100', '110'].includes(URL_PARAMS.get('scale')) ? Number(URL_PARAMS.get('scale')) : null, },
   explorerCollapsed: URL_PARAMS.get('explorer') === 'closed',
   inspectorOpen: URL_PARAMS.has('inspector') ? resolveDefaultInspectorForDesign(resolveInitialDesign()) : IS_EMBED ? resolveDefaultInspectorForDesign(resolveInitialDesign()) : loadSavedPref(STORAGE_INSPECTOR_KEY, resolveDefaultInspectorForDesign(resolveInitialDesign()) ? '1' : '0') !== '0',
   mobileDrawerOpen: false, mobileInspectorOpen: URL_PARAMS.get('inspector') === 'open' && window.innerWidth <= 1120,
@@ -307,7 +308,7 @@ const els = {
   updateDialogCloseX: $id('update-dialog-close-x'), updateDialogContent: $id('update-dialog-content'), settingDefaultProvider: $id('setting-default-provider'),
   settingDefaultModel: $id('setting-default-model'), settingTemperature: $id('setting-temperature'), settingMaxOutput: $id('setting-max-output'),
   settingTheme: $id('setting-theme'), settingUiLanguage: $id('setting-ui-language'), settingAppearanceAccent: $id('setting-appearance-accent'),
-  settingAppearanceDensity: $id('setting-appearance-density'), settingAppearanceFontScale: $id('setting-appearance-font-scale'), resetAppearanceBtn: $id('reset-appearance-btn'),
+  settingAppearanceDensity: $id('setting-appearance-density'), settingAppearanceFontScale: $id('setting-appearance-font-scale'), resetAppearanceBtn: $id('reset-appearance-btn'), customPaletteMount: $id('custom-palette-mount'),
   settingSystemPrompt: $id('setting-system-prompt'), settingShowThinking: $id('setting-show-thinking'), settingThinkMode: $id('setting-think-mode'),
   settingDefaultTools: $id('setting-default-tools'), settingWebAccess: $id('setting-web-access'), settingSearchAdapter: $id('setting-search-adapter'),
   settingSearchEndpoint: $id('setting-search-endpoint'), settingMaxToolSteps: $id('setting-max-tool-steps'), settingCloudConcurrency: $id('setting-cloud-concurrency'),
@@ -352,6 +353,8 @@ const els = {
   bugReportCopyBtn: $id('bug-report-copy-btn'), bugReportPublicGhLink: $id('bug-report-public-gh-link'), bugReportPrivateGhLink: $id('bug-report-private-gh-link'), bugReportSubmitBtn: $id('bug-report-submit-btn'),
 };
 if (IS_WINDOWS_UI) els.shortcutImportMacosBtn?.classList.add('hidden');
+const customPaletteUi = createCustomPaletteSettingsController({ mountEl: els.customPaletteMount, accentSelectEl: els.settingAppearanceAccent, themeSelectEl: els.settingTheme, translate: t, onPreview: () => previewAppearanceFromSettingsForm() });
+installSystemThemeMediaListener(() => { if ((state.settings?.theme || 'system') === 'system') applyAppearance(state.settings); });
 const HELP_TOPICS = {
   provider_pq: {
   label: 'How provider connections and Post-Quantum TLS protect your data', title: 'Local Loopback vs. Post-Quantum Cloud', lines: [ 'Local Ollama / Local Server runs 100% on 127.0.0.1 — zero prompts, files, or tokens leave your machine.', 'OpenRouter Cloud uses TLS 1.3 with Hybrid Post-Quantum Key Exchange (X25519MLKEM768 · NIST FIPS 203) and keeps your private local memories blocked by default (exclude_all).', ], },
@@ -571,6 +574,7 @@ function applyAppearance(settings) {
   const accent = ov.accent || s.appearance_accent || 'amber';
   if (accent && accent !== 'amber') document.documentElement.dataset.accent = accent;
   else delete document.documentElement.dataset.accent;
+  applyCustomPaletteToDocument(s);
   const density = s.appearance_density || 'comfortable';
   if (density && density !== 'comfortable') document.documentElement.dataset.density = density;
   else delete document.documentElement.dataset.density;
@@ -658,6 +662,7 @@ function syncLiveSettingsControls(s) {
   if (els.settingsTopLangSelect) els.settingsTopLangSelect.value = uiLang;
   if (els.settingTheme) els.settingTheme.value = s.theme || 'system';
   if (els.settingAppearanceAccent) els.settingAppearanceAccent.value = s.appearance_accent || 'amber';
+  customPaletteUi.syncFromSettings(s);
   if (els.settingAppearanceDensity) els.settingAppearanceDensity.value = s.appearance_density || 'comfortable';
   if (els.settingAppearanceFontScale) els.settingAppearanceFontScale.value = String(s.appearance_font_scale || 100);
   if (els.settingSoundAlerts) els.settingSoundAlerts.checked = s.sound_alerts_enabled !== false;
@@ -938,6 +943,7 @@ function previewAppearanceFromSettingsForm() {
     ui_language: els.settingUiLanguage?.value || state.settings?.ui_language || 'en',
     theme: els.settingTheme?.value || state.settings?.theme || 'system',
     appearance_accent: els.settingAppearanceAccent?.value || state.settings?.appearance_accent || 'amber',
+    appearance_custom_colors: customPaletteUi.readValidatedCustomColors({ allowPartialInvalidForPreview: true }).value,
     appearance_density: els.settingAppearanceDensity?.value || state.settings?.appearance_density || 'comfortable',
     appearance_font_scale: Number(els.settingAppearanceFontScale?.value || state.settings?.appearance_font_scale || 100),
   });
@@ -4509,7 +4515,7 @@ function buildRuntimeTruthStrip(turn) {
     }
     for (const cfg of es.config_changes || []) {
       const ap = cfg.applied_appearance
-        ? `${cfg.applied_appearance.theme} · ${cfg.applied_appearance.accent} · ${cfg.applied_appearance.density} · ${cfg.applied_appearance.font_scale}%`
+        ? `${cfg.applied_appearance.theme} · ${cfg.applied_appearance.accent}${cfg.applied_appearance.custom_colors ? ' · custom' : ''} · ${cfg.applied_appearance.density} · ${cfg.applied_appearance.font_scale}%`
         : 'applied';
       chips.appendChild(makeEl('span', { className: 'runtime-chip' }, `OK ${cfg.tool_name} (${ap})`));
     }
@@ -9983,10 +9989,12 @@ async function consumeSseStream(res, liveTurn, liveEl) {
           ...(state.settings || {}),
           theme: payload.appearance.theme ?? state.settings?.theme ?? 'system',
           appearance_accent: payload.appearance.accent ?? state.settings?.appearance_accent ?? 'amber',
+          appearance_custom_colors: payload.appearance.custom_colors !== undefined ? payload.appearance.custom_colors : (state.settings?.appearance_custom_colors ?? null),
           appearance_density: payload.appearance.density ?? state.settings?.appearance_density ?? 'comfortable',
           appearance_font_scale: payload.appearance.font_scale ?? state.settings?.appearance_font_scale ?? 100,
         };
         applyAppearance(state.settings);
+        customPaletteUi.syncFromSettings(state.settings);
       }
     } else if (eventName === 'thinking_segment_start') {
       openFreshThinkingBox(payload.label || 'Resumed reasoning');
@@ -10422,13 +10430,9 @@ function handleServerEvent(eventName, payload) {
     return;
   }
   if (eventName === 'appearance_updated' && payload.appearance) {
-    state.settings = {
-      ...(state.settings || {}),
-      theme: payload.appearance.theme ?? state.settings?.theme ?? 'system',
-      appearance_accent: payload.appearance.accent ?? state.settings?.appearance_accent ?? 'amber',
-      appearance_density: payload.appearance.density ?? state.settings?.appearance_density ?? 'comfortable',
-      appearance_font_scale: payload.appearance.font_scale ?? state.settings?.appearance_font_scale ?? 100,
-    };
+    const nextCustom = payload.appearance.custom_colors !== undefined ? payload.appearance.custom_colors : (state.settings?.appearance_custom_colors ?? null);
+    state.settings = { ...(state.settings || {}), theme: payload.appearance.theme ?? state.settings?.theme ?? 'system', appearance_accent: payload.appearance.accent ?? state.settings?.appearance_accent ?? 'amber', appearance_custom_colors: nextCustom, appearance_density: payload.appearance.density ?? state.settings?.appearance_density ?? 'comfortable', appearance_font_scale: payload.appearance.font_scale ?? state.settings?.appearance_font_scale ?? 100 };
+    customPaletteUi.syncFromSettings(state.settings);
     applyAppearance(state.settings);
     return;
   }
@@ -11744,6 +11748,9 @@ els.settingsForm.addEventListener('submit', async (e) => {
     keep_alive: els.settingKeepAlive.value.trim() || null,
   };
   try {
+    const validCustom = customPaletteUi.readValidatedCustomColors();
+    if (!validCustom.ok) throw new Error(validCustom.error);
+    patch.appearance_custom_colors = validCustom.value;
     if (els.openRouterKeyInput?.value.trim()) await savePendingSettingsApiKeyInput();
     if (els.searchKeyInput?.value.trim()) await savePendingSettingsSearchKeyInput();
     const data = await api('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) });
@@ -11769,6 +11776,7 @@ if (els.resetAppearanceBtn) {
       body: JSON.stringify({
         theme: 'system',
         appearance_accent: 'amber',
+        appearance_custom_colors: null,
         appearance_density: 'comfortable',
         appearance_font_scale: 100,
       }),
@@ -11780,6 +11788,7 @@ if (els.resetAppearanceBtn) {
     if (els.settingAppearanceAccent) els.settingAppearanceAccent.value = 'amber';
     if (els.settingAppearanceDensity) els.settingAppearanceDensity.value = 'comfortable';
     if (els.settingAppearanceFontScale) els.settingAppearanceFontScale.value = '100';
+    customPaletteUi.clearDraft();
     setBanner('Appearance reset to Forge Bench defaults.');
   });
 }
@@ -11928,7 +11937,7 @@ window.addEventListener('message', async (e) => {
       state.appearanceOverrides.theme = msg.theme;
       applyAppearance(state.settings);
     }
-    if (msg.accent && ['amber', 'steel', 'emerald', 'violet'].includes(msg.accent)) {
+    if (msg.accent && ['amber', 'steel', 'emerald', 'violet', 'baby_pink'].includes(msg.accent)) {
       state.appearanceOverrides.accent = msg.accent;
       applyAppearance(state.settings);
     }
